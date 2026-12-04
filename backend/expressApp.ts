@@ -1,6 +1,7 @@
 import express, { type Express } from 'express';
 import { createAuthRouter } from './auth/routes';
 import { createDashboardRouter } from './modules/dashboard/routes';
+import { createMenuRouter } from './modules/menu/routes';
 
 export function createApiApp(): Express {
   const app = express();
@@ -14,6 +15,7 @@ export function createApiApp(): Express {
 
   app.use('/api/auth', createAuthRouter());
   app.use('/api/dashboard', createDashboardRouter());
+  app.use('/api/menu', createMenuRouter());
 
   // Prevent any unmatched /api/* route from falling through to Next.js pages
   app.all('/api/{*path}', (_req, res) => {

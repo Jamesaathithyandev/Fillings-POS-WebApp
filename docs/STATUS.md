@@ -2,20 +2,19 @@
 
 | Area | State |
 | --- | --- |
-| Foundation | GitHub `main` pushed (`Jamesaathithyandev/Fillings-POS-WebApp`). Vercel rewrite (`vercel.json` → `api/index.ts`), Postgres runtime layer, single-owner auth, and initial migration (`db/migrations/001_foundation.sql` with `fillings_runtime` role & RLS policies) are prepared. |
-| Deployment | **Blocked on owner action**: Vercel CLI/account login and Supabase `DIRECT_URL` / `DATABASE_URL` credentials are not configured in this environment. |
-| Migration | `db/migrations/001_foundation.sql` is ready; pending owner `DIRECT_URL` run (`npm run migrate`) and `fillings_runtime` password activation in Supabase. |
-| Active feature | Dashboard (`app/modules/dashboard/`, `src/app/page.tsx`, `src/components/DashboardClient.tsx`). **Ready for owner review.** |
-| Next feature | Queued. Wait for explicit owner acceptance of Dashboard before starting another module. |
-| All other features | Queued. See MODULES.md. |
-| Verification | Typecheck and Next.js + Express production build verified. Post-deployment browser, login, and live Postgres checks pending owner review. |
-| Acceptance | Dashboard pending owner review. No business feature accepted. |
+| Foundation | GitHub `main` (`Jamesaathithyandev/Fillings-POS-WebApp`). Next.js (`src/app/`), Express (`backend/` + `api/index.ts` + `vercel.json`), pooled Postgres runtime, single-owner auth, and `001_foundation.sql` + `002_menu.sql` migrations are in repository. |
+| Active feature | Menu Management (`backend/modules/menu/`, `src/app/menu/page.tsx`, `src/components/MenuClient.tsx`, `db/migrations/002_menu.sql`). **Ready for owner review.** |
+| Migration status | `002_menu.sql` is ready in repo; **not yet applied** to Supabase (run `npm run migrate` with `DIRECT_URL`). |
+| Next feature | Counter Billing (`sales/`) and all other features remain queued. See MODULES.md. |
+| Verification | Typecheck and Next.js + Express production build verified. Browser/workflow checks for `/menu` and Preview demo isolation pending owner review. |
+| Acceptance | **Dashboard** approved by owner (visual/auth/preview); real-data verification pending. **Menu Management** pending owner review. |
 
-## Manual foundation & Dashboard check
+## Manual foundation & Menu check
 
 - **Local**: Run `npm start` from the project root and open `http://127.0.0.1:4177` (stop with Ctrl+C).
-- **Supabase & Vercel**: See `docs/FOUNDATION.md` for the exact migration, `fillings_runtime` activation, and Vercel environment variable steps.
+- **Migrations**: Run `npm run migrate` with `DIRECT_URL` set locally.
+- **Preview demo seed**: Set `ALLOW_DEMO_SEED=true` and `DIRECT_URL=<PREVIEW_DB_URL>`, then run `npm run seed:demo` (never run against Production).
 
 ## Resume
 
-Dashboard stays at **Ready for owner review**. Record owner acceptance only after explicit owner approval.
+Wait for explicit owner acceptance of **Menu Management** before starting Counter Billing (`sales/`).

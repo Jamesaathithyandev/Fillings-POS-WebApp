@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import type {
   ChannelFilter,
@@ -34,9 +35,9 @@ function dayStatusBadge(status: DayStatus): { label: string; className: string }
 }
 
 const NAV_MODULES = [
-  { name: 'Dashboard', active: true, state: 'Active' },
-  { name: 'Sales & Counter', active: false, state: 'Queued' },
-  { name: 'Menu', active: false, state: 'Queued' },
+  { name: 'Dashboard', href: '/', active: true, state: 'Active' },
+  { name: 'Sales & Counter', href: null, active: false, state: 'Queued' },
+  { name: 'Menu', href: '/menu', active: false, state: 'Ready' },
   { name: 'Delivery', active: false, state: 'Queued' },
   { name: 'Customers', active: false, state: 'Queued' },
   { name: 'Loyalty', active: false, state: 'Queued' },
@@ -139,7 +140,13 @@ export default function DashboardClient({ initialData }: { initialData: Dashboar
         <ul className="nav-list">
           {NAV_MODULES.map((item) => (
             <li key={item.name} className={`nav-item${item.active ? ' active' : ''}`}>
-              <span>{item.name}</span>
+              {item.href ? (
+                <Link href={item.href} style={{ color: 'inherit', textDecoration: 'none', flex: 1 }}>
+                  {item.name}
+                </Link>
+              ) : (
+                <span>{item.name}</span>
+              )}
               {!item.active && <span className="nav-tag">{item.state}</span>}
             </li>
           ))}
