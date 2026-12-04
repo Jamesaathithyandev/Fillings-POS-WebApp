@@ -46,7 +46,7 @@ interface ComboDraft {
 
 const NAV_MODULES = [
   { name: 'Dashboard', href: '/', active: false, state: 'Approved' },
-  { name: 'Sales & Counter', href: null, active: false, state: 'Queued' },
+  { name: 'Sales & Counter', href: '/sales', active: false, state: 'Ready' },
   { name: 'Menu', href: '/menu', active: true, state: 'Active' },
   { name: 'Delivery', href: null, active: false, state: 'Queued' },
   { name: 'Customers', href: null, active: false, state: 'Queued' },

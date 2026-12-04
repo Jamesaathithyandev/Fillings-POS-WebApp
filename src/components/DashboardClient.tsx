@@ -36,8 +36,8 @@ function dayStatusBadge(status: DayStatus): { label: string; className: string }
 
 const NAV_MODULES = [
   { name: 'Dashboard', href: '/', active: true, state: 'Active' },
-  { name: 'Sales & Counter', href: null, active: false, state: 'Queued' },
-  { name: 'Menu', href: '/menu', active: false, state: 'Ready' },
+  { name: 'Sales & Counter', href: '/sales', active: false, state: 'Ready' },
+  { name: 'Menu', href: '/menu', active: false, state: 'Approved' },
   { name: 'Delivery', active: false, state: 'Queued' },
   { name: 'Customers', active: false, state: 'Queued' },
   { name: 'Loyalty', active: false, state: 'Queued' },
