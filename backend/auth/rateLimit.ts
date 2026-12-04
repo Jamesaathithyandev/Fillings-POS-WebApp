@@ -1,5 +1,5 @@
 import type { Pool } from 'pg';
-import { tableExists } from '../database.js';
+import { tableExists } from '../database';
 
 const MAX_FAILED_ATTEMPTS = 5;
 const WINDOW_MS = 15 * 60 * 1000;

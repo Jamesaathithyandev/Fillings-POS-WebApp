@@ -1,14 +1,14 @@
 import { scryptSync, timingSafeEqual } from 'node:crypto';
 import { Router, type NextFunction, type Request, type Response } from 'express';
-import { getPostgresPool } from '../database.js';
-import { checkLoginRateLimit, clearLoginRateLimit, recordFailedLogin } from './rateLimit.js';
+import { getPostgresPool } from '../database';
+import { checkLoginRateLimit, clearLoginRateLimit, recordFailedLogin } from './rateLimit';
 import {
   createSessionToken,
   parseCookieHeader,
   SESSION_COOKIE_NAME,
   SESSION_TTL_SECONDS,
   verifySessionToken,
-} from './session.js';
+} from './session';
 
 function verifyOwnerPassword(password: string, storedHash: string): boolean {
   const parts = storedHash.split(':');

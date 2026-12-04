@@ -1,9 +1,9 @@
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import DashboardClient from '@/components/DashboardClient';
-import { SESSION_COOKIE_NAME, verifySessionToken } from '@/app/auth/session';
-import { getPostgresPool } from '@/app/database';
-import { getDashboardData } from '@/app/modules/dashboard/service';
+import { SESSION_COOKIE_NAME, verifySessionToken } from '@/backend/auth/session';
+import { getPostgresPool } from '@/backend/database';
+import { getDashboardData } from '@/backend/modules/dashboard/service';
 
 export const dynamic = 'force-dynamic';
 

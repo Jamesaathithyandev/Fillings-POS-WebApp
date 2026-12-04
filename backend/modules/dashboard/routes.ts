@@ -1,8 +1,8 @@
 import { Router } from 'express';
-import { requireOwner } from '../../auth/routes.js';
-import { getPostgresPool } from '../../database.js';
-import { getDashboardData } from './service.js';
-import type { ChannelFilter, DataMode } from './types.js';
+import { requireOwner } from '../../auth/routes';
+import { getPostgresPool } from '../../database';
+import { getDashboardData } from './service';
+import type { ChannelFilter, DataMode } from './types';
 
 export function createDashboardRouter(): Router {
   const router = Router();

@@ -4,9 +4,9 @@ import {
   getStorageUsage,
   tableExists,
   type StorageUsageSummary,
-} from '../../database.js';
-import { getPreviewDashboard } from './preview.js';
-import type { AttentionItem, ChannelFilter, DashboardPayload, DataMode } from './types.js';
+} from '../../database';
+import { getPreviewDashboard } from './preview';
+import type { AttentionItem, ChannelFilter, DashboardPayload, DataMode } from './types';
 
 function getTodayIstDate(): string {
   const formatter = new Intl.DateTimeFormat('en-CA', {

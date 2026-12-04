@@ -7,7 +7,7 @@ import type {
   DashboardPayload,
   DataMode,
   DayStatus,
-} from '@/app/modules/dashboard/types';
+} from '@/backend/modules/dashboard/types';
 
 type DetailView = 'today' | 'items' | 'walkins' | 'monthly' | 'growth' | 'attention' | null;
 type ChartTab = 'channels' | 'tender' | 'hours';

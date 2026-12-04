@@ -1,4 +1,4 @@
-import { createApiApp } from '../app/expressApp.js';
+import { createApiApp } from '../backend/expressApp';
 
 const app = createApiApp();
 

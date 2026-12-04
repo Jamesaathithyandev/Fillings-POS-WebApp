@@ -7,7 +7,7 @@ import type {
   DayStatus,
   ItemRankingRow,
   PeakHourBucket,
-} from './types.js';
+} from './types';
 
 const PREVIEW_DATES = ['2026-12-04', '2026-12-03', '2026-12-02', '2026-12-01'];
 

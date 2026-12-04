@@ -1,6 +1,6 @@
 import express, { type Express } from 'express';
-import { createAuthRouter } from './auth/routes.js';
-import { createDashboardRouter } from './modules/dashboard/routes.js';
+import { createAuthRouter } from './auth/routes';
+import { createDashboardRouter } from './modules/dashboard/routes';
 
 export function createApiApp(): Express {
   const app = express();

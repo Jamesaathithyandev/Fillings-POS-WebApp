@@ -2,14 +2,13 @@
   "name": "fillings-web-pos",
   "version": "0.1.0",
   "private": true,
-  "type": "module",
   "engines": {
     "node": ">=24"
   },
   "scripts": {
-    "dev": "tsc -p tsconfig.server.json && node dist/app/server.js --dev",
+    "dev": "tsc -p tsconfig.server.json && node dist/backend/server.js --dev",
     "build": "next build && tsc -p tsconfig.server.json",
-    "start": "node dist/app/server.js",
+    "start": "node dist/backend/server.js",
     "migrate": "node --experimental-strip-types scripts/migrate.ts",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.server.json --noEmit"
   },

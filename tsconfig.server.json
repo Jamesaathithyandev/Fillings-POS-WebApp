@@ -1,8 +1,7 @@
 {
   "compilerOptions": {
     "target": "ES2023",
-    "module": "NodeNext",
-    "moduleResolution": "NodeNext",
+    "module": "CommonJS",
     "outDir": "dist",
     "rootDir": ".",
     "strict": true,
@@ -10,6 +9,6 @@
     "skipLibCheck": true,
     "resolveJsonModule": true
   },
-  "include": ["app/**/*.ts", "api/**/*.ts", "scripts/**/*.ts"],
+  "include": ["backend/**/*.ts", "api/**/*.ts", "scripts/**/*.ts"],
   "exclude": ["node_modules", "dist", "src", ".next"]
 }
