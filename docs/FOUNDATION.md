@@ -8,9 +8,19 @@
 
 ## Supabase Postgres & Owner Access
 
-- **Runtime (`DATABASE_URL`)**: Restricted Postgres runtime role over Supabase’s transaction pooler (`:6543`, SSL).
+- **Runtime (`DATABASE_URL`)**: Restricted Postgres runtime role (`fillings_runtime`) over Supabase’s transaction pooler (`:6543`, SSL).
 - **Migrations (`DIRECT_URL`)**: Privileged direct connection (`:5432`, SSL) used only by `npm run migrate` (`scripts/migrate.ts`), omitted from deployed Vercel runtime variables.
-- **RLS**: `db/migrations/001_foundation.sql` enables Row Level Security and revokes `anon`/`authenticated` access on all tables.
+- **RLS & Role Setup**: `db/migrations/001_foundation.sql` creates `fillings_runtime` (without password), grants only `USAGE` on `public`, `SELECT/INSERT/UPDATE/DELETE` on `auth_login_attempts`, and `SELECT` on `storage_objects`, enables RLS on all tables, revokes `anon`/`authenticated` access, and adds explicit `TO fillings_runtime` RLS policies. Activate login with a rotated password directly in Supabase SQL Editor:
+  ```sql
+  ALTER ROLE fillings_runtime WITH LOGIN PASSWORD 'YOUR_ROTATED_RUNTIME_PASSWORD';
+  ```
+- **Verify RLS & Role Access (in Supabase SQL Editor)**:
+  ```sql
+  SET ROLE fillings_runtime;
+  SELECT COUNT(*) FROM auth_login_attempts;
+  SELECT COUNT(*) FROM storage_objects;
+  RESET ROLE;
+  ```
 - **Owner Auth**: Single-owner login (`POST /api/auth/login`), logout (`POST /api/auth/logout`), `HttpOnly` HMAC-signed expiring cookies (`12h`), Next.js middleware (`src/middleware.ts`), Express `requireOwner` guard on `/api/dashboard` (both live and preview), and cross-instance rate limiting in `auth_login_attempts`.
 
 ## Supabase Free-Tier Storage & Retention

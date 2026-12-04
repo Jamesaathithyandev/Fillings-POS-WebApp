@@ -26,6 +26,19 @@ CREATE TABLE IF NOT EXISTS storage_objects (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+-- Restricted server-only runtime role (owner sets LOGIN + rotated password directly in Supabase SQL Editor)
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'fillings_runtime') THEN
+    CREATE ROLE fillings_runtime NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT;
+  END IF;
+END
+$$;
+
+GRANT USAGE ON SCHEMA public TO fillings_runtime;
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE auth_login_attempts TO fillings_runtime;
+GRANT SELECT ON TABLE storage_objects TO fillings_runtime;
+
 -- Lock down all tables from Supabase public/anon/authenticated PostgREST roles
 ALTER TABLE schema_migrations ENABLE ROW LEVEL SECURITY;
 ALTER TABLE auth_login_attempts ENABLE ROW LEVEL SECURITY;
@@ -34,3 +47,19 @@ ALTER TABLE storage_objects ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE schema_migrations FROM anon, authenticated;
 REVOKE ALL ON TABLE auth_login_attempts FROM anon, authenticated;
 REVOKE ALL ON TABLE storage_objects FROM anon, authenticated;
+
+-- Allow only the restricted runtime role through RLS on its permitted tables
+DROP POLICY IF EXISTS runtime_auth_login_attempts_all ON auth_login_attempts;
+CREATE POLICY runtime_auth_login_attempts_all
+  ON auth_login_attempts
+  FOR ALL
+  TO fillings_runtime
+  USING (true)
+  WITH CHECK (true);
+
+DROP POLICY IF EXISTS runtime_storage_objects_select ON storage_objects;
+CREATE POLICY runtime_storage_objects_select
+  ON storage_objects
+  FOR SELECT
+  TO fillings_runtime
+  USING (true);
