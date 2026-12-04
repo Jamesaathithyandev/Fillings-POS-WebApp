@@ -157,7 +157,7 @@ export default function DashboardClient({ initialData }: { initialData: Dashboar
         {data.mode === 'preview' && (
           <div className="preview-banner" role="status">
             <span>
-              PREVIEW MODE · Showing read-only sample cafe data kept outside fillings.sqlite.
+              PREVIEW MODE · Showing read-only sample cafe data kept outside Postgres.
             </span>
             <button
               type="button"
@@ -174,7 +174,7 @@ export default function DashboardClient({ initialData }: { initialData: Dashboar
             <h1>Owner Dashboard</h1>
             <p>
               Cafe business date: <strong>{data.businessDate}</strong> ·{' '}
-              {data.mode === 'preview' ? 'Preview fixture' : 'Live local SQLite'}
+              {data.mode === 'preview' ? 'Preview fixture' : 'Live Supabase Postgres'}
             </p>
           </div>
 
