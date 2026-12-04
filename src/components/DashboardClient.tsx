@@ -1,0 +1,880 @@
+'use client';
+
+import { useEffect, useRef, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import type {
+  ChannelFilter,
+  DashboardPayload,
+  DataMode,
+  DayStatus,
+} from '@/app/modules/dashboard/types';
+
+type DetailView = 'today' | 'items' | 'walkins' | 'monthly' | 'growth' | 'attention' | null;
+type ChartTab = 'channels' | 'tender' | 'hours';
+
+function formatInr(paise: number | null): string {
+  if (paise === null) return '—';
+  const rupees = Math.round(paise / 100);
+  return `₹${rupees.toLocaleString('en-IN')}`;
+}
+
+function dayStatusBadge(status: DayStatus): { label: string; className: string } {
+  switch (status) {
+    case 'open':
+      return { label: 'Open day', className: 'status-pill pill-ok' };
+    case 'closed':
+      return { label: 'Closed day', className: 'status-pill pill-muted' };
+    case 'confirmed_zero':
+      return { label: 'Confirmed ₹0', className: 'status-pill pill-warn' };
+    case 'missing_report':
+      return { label: 'Missing report', className: 'status-pill pill-danger' };
+    case 'database_unavailable':
+      return { label: 'Database unavailable', className: 'status-pill pill-danger' };
+  }
+}
+
+const NAV_MODULES = [
+  { name: 'Dashboard', active: true, state: 'Active' },
+  { name: 'Sales & Counter', active: false, state: 'Queued' },
+  { name: 'Menu', active: false, state: 'Queued' },
+  { name: 'Delivery', active: false, state: 'Queued' },
+  { name: 'Customers', active: false, state: 'Queued' },
+  { name: 'Loyalty', active: false, state: 'Queued' },
+  { name: 'Expenses', active: false, state: 'Queued' },
+  { name: 'Growth', active: false, state: 'Queued' },
+  { name: 'Inventory', active: false, state: 'Queued' },
+  { name: 'Reports', active: false, state: 'Queued' },
+  { name: 'Settings', active: false, state: 'Queued' },
+];
+
+export default function DashboardClient({ initialData }: { initialData: DashboardPayload }) {
+  const router = useRouter();
+  const [data, setData] = useState<DashboardPayload>(initialData);
+  const [mode, setMode] = useState<DataMode>(initialData.mode);
+  const [businessDate, setBusinessDate] = useState<string>(initialData.businessDate);
+  const [channel, setChannel] = useState<ChannelFilter>(initialData.channel);
+  const [chartTab, setChartTab] = useState<ChartTab>('channels');
+  const [detail, setDetail] = useState<DetailView>(null);
+  const [loading, setLoading] = useState<boolean>(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const dialogRef = useRef<HTMLDialogElement | null>(null);
+
+  async function loadDashboard(nextMode: DataMode, nextDate: string, nextChannel: ChannelFilter) {
+    setLoading(true);
+    setErrorMsg(null);
+    try {
+      const params = new URLSearchParams({
+        mode: nextMode,
+        date: nextDate,
+        channel: nextChannel,
+      });
+      const res = await fetch(`/api/dashboard?${params.toString()}`, { cache: 'no-store' });
+      if (res.status === 401) {
+        router.replace('/login');
+        return;
+      }
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const json = (await res.json()) as DashboardPayload;
+      setData(json);
+      setBusinessDate(json.businessDate);
+    } catch {
+      setErrorMsg('Could not refresh Dashboard metrics from the local server.');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    if (detail && !dialog.open) {
+      dialog.showModal();
+    } else if (!detail && dialog.open) {
+      dialog.close();
+    }
+  }, [detail]);
+
+  function handleModeChange(nextMode: DataMode) {
+    const nextDate = nextMode === 'preview' ? '2026-12-04' : initialData.businessDate;
+    setMode(nextMode);
+    loadDashboard(nextMode, nextDate, channel);
+  }
+
+  function handleDateChange(nextDate: string) {
+    setBusinessDate(nextDate);
+    loadDashboard(mode, nextDate, channel);
+  }
+
+  function handleChannelChange(nextChannel: ChannelFilter) {
+    setChannel(nextChannel);
+    loadDashboard(mode, businessDate, nextChannel);
+  }
+
+  async function handleLogout() {
+    await fetch('/api/auth/logout', { method: 'POST' });
+    router.replace('/login');
+    router.refresh();
+  }
+
+  const statusInfo = dayStatusBadge(data.dayStatus);
+  const maxChannelSales = Math.max(
+    1,
+    ...data.coverage.channels.map((c) => c.netSalesPaise ?? 0),
+  );
+  const maxHourSales = Math.max(
+    1,
+    ...data.peakHours.buckets.map((b) => b.netSalesPaise),
+  );
+
+  return (
+    <div className="app-shell">
+      <aside className="left-rail" aria-label="Workspace navigation">
+        <div className="brand-mark">
+          <div className="brand-dot" aria-hidden="true">F</div>
+          <div>
+            <div className="brand-title">Fillings Cafe</div>
+            <div className="brand-sub">Owner POS · INR</div>
+          </div>
+        </div>
+        <ul className="nav-list">
+          {NAV_MODULES.map((item) => (
+            <li key={item.name} className={`nav-item${item.active ? ' active' : ''}`}>
+              <span>{item.name}</span>
+              {!item.active && <span className="nav-tag">{item.state}</span>}
+            </li>
+          ))}
+        </ul>
+      </aside>
+
+      <div className="main-column">
+        {data.mode === 'preview' && (
+          <div className="preview-banner" role="status">
+            <span>
+              PREVIEW MODE · Showing read-only sample cafe data kept outside fillings.sqlite.
+            </span>
+            <button
+              type="button"
+              className="link-btn"
+              onClick={() => handleModeChange('live')}
+            >
+              Return to Live Mode
+            </button>
+          </div>
+        )}
+
+        <header className="topbar">
+          <div className="topbar-title">
+            <h1>Owner Dashboard</h1>
+            <p>
+              Cafe business date: <strong>{data.businessDate}</strong> ·{' '}
+              {data.mode === 'preview' ? 'Preview fixture' : 'Live local SQLite'}
+            </p>
+          </div>
+
+          <div className="topbar-controls">
+            <div className="control-group">
+              <label htmlFor="dash-date">Date</label>
+              {data.mode === 'preview' ? (
+                <select
+                  id="dash-date"
+                  value={businessDate}
+                  onChange={(e) => handleDateChange(e.target.value)}
+                >
+                  {data.availableDates.map((d) => (
+                    <option key={d} value={d}>
+                      {d}
+                      {d === '2026-12-04'
+                        ? ' (Partial)'
+                        : d === '2026-12-02'
+                          ? ' (Zomato ₹0)'
+                          : d === '2026-12-01'
+                            ? ' (Closed)'
+                            : ''}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <input
+                  id="dash-date"
+                  type="date"
+                  value={businessDate}
+                  onChange={(e) => handleDateChange(e.target.value)}
+                />
+              )}
+            </div>
+
+            <div className="control-group">
+              <label htmlFor="dash-channel">Channel</label>
+              <select
+                id="dash-channel"
+                value={channel}
+                onChange={(e) => handleChannelChange(e.target.value as ChannelFilter)}
+              >
+                <option value="all">All channels</option>
+                <option value="walk_in">Walk-in</option>
+                <option value="swiggy">Swiggy</option>
+                <option value="zomato">Zomato</option>
+              </select>
+            </div>
+
+            <div className="mode-toggle" role="group" aria-label="Data mode">
+              <button
+                type="button"
+                className={`mode-btn${mode === 'live' ? ' active' : ''}`}
+                onClick={() => handleModeChange('live')}
+              >
+                Live
+              </button>
+              <button
+                type="button"
+                className={`mode-btn${mode === 'preview' ? ' preview-active' : ''}`}
+                onClick={() => handleModeChange('preview')}
+              >
+                Preview
+              </button>
+            </div>
+
+            <button type="button" className="link-btn" onClick={handleLogout}>
+              Sign out
+            </button>
+          </div>
+        </header>
+
+        <main className="workspace-grid">
+          <div className="primary-stack">
+            {errorMsg && (
+              <div className="empty-box" role="alert">
+                {errorMsg}
+              </div>
+            )}
+
+            <section className="coverage-strip" aria-label="Day status and channel coverage">
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                <span className={statusInfo.className}>
+                  <span className="status-dot" aria-hidden="true" />
+                  {statusInfo.label}
+                </span>
+                <span style={{ fontSize: '0.86rem', fontWeight: 600 }}>
+                  {loading ? 'Refreshing…' : data.coverage.headline}
+                </span>
+              </div>
+              <button type="button" className="link-btn" onClick={() => setDetail('today')}>
+                Day &amp; channel detail
+              </button>
+            </section>
+
+            <section className="kpi-grid" aria-label="Primary sales metrics">
+              <button
+                type="button"
+                className="kpi-card highlight"
+                onClick={() => setDetail('today')}
+              >
+                <div className="kpi-label">
+                  <span>Today’s Net Sales</span>
+                  <span>{data.coverage.status === 'partial' ? 'Partial' : ''}</span>
+                </div>
+                <div className="kpi-value">{formatInr(data.kpis.todayNetSalesPaise)}</div>
+                <div className="kpi-sub">{data.kpis.todaySameWeekdayNote}</div>
+              </button>
+
+              <button type="button" className="kpi-card" onClick={() => setDetail('monthly')}>
+                <div className="kpi-label">
+                  <span>Month-to-Date Sales</span>
+                </div>
+                <div className="kpi-value">{formatInr(data.kpis.mtdNetSalesPaise)}</div>
+                <div className="kpi-sub">{data.kpis.mtdMomNote}</div>
+              </button>
+
+              <button type="button" className="kpi-card" onClick={() => setDetail('today')}>
+                <div className="kpi-label">
+                  <span>Order Count</span>
+                </div>
+                <div className="kpi-value">
+                  {data.kpis.todayOrders === null ? '—' : data.kpis.todayOrders}
+                </div>
+                <div className="kpi-sub">
+                  MTD orders: {data.kpis.mtdOrders === null ? '—' : data.kpis.mtdOrders}
+                </div>
+              </button>
+
+              <button type="button" className="kpi-card" onClick={() => setDetail('today')}>
+                <div className="kpi-label">
+                  <span>Average Bill</span>
+                </div>
+                <div className="kpi-value">{formatInr(data.kpis.todayAvgBillPaise)}</div>
+                <div className="kpi-sub">
+                  MTD avg bill: {formatInr(data.kpis.mtdAvgBillPaise)}
+                </div>
+              </button>
+            </section>
+
+            <section className="panel" aria-label="Channel performance and peak hours">
+              <div className="panel-header">
+                <div>
+                  <h2 className="panel-title">Channel Performance &amp; Operations</h2>
+                  <p className="panel-sub">
+                    Recorded channel net sales, walk-in cash/UPI split, and peak hours
+                  </p>
+                </div>
+                <div className="chart-tabs" role="tablist" aria-label="Chart view">
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={chartTab === 'channels'}
+                    className={`chart-tab${chartTab === 'channels' ? ' active' : ''}`}
+                    onClick={() => setChartTab('channels')}
+                  >
+                    Channel Mix
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={chartTab === 'tender'}
+                    className={`chart-tab${chartTab === 'tender' ? ' active' : ''}`}
+                    onClick={() => setChartTab('tender')}
+                  >
+                    Cash / UPI
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={chartTab === 'hours'}
+                    className={`chart-tab${chartTab === 'hours' ? ' active' : ''}`}
+                    onClick={() => setChartTab('hours')}
+                  >
+                    Peak Hours
+                  </button>
+                </div>
+              </div>
+
+              {chartTab === 'channels' && (
+                <div className="bar-chart">
+                  {data.coverage.channels.map((row) => {
+                    const pct =
+                      row.netSalesPaise !== null
+                        ? Math.round((row.netSalesPaise / maxChannelSales) * 100)
+                        : 0;
+                    const statusText =
+                      row.status === 'recorded'
+                        ? `${formatInr(row.netSalesPaise)} (${row.orders ?? 0})`
+                        : row.status === 'confirmed_zero'
+                          ? '₹0 (Confirmed zero)'
+                          : row.status === 'closed'
+                            ? 'Closed'
+                            : 'Missing report';
+                    return (
+                      <div key={row.channel} className="bar-row">
+                        <span>{row.label}</span>
+                        <div className="bar-track" aria-hidden="true">
+                          <div
+                            className={
+                              row.channel === 'walk_in' ? 'bar-fill-orange' : 'bar-fill-charcoal'
+                            }
+                            style={{ width: `${pct}%` }}
+                          />
+                        </div>
+                        <span className="bar-val">{statusText}</span>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              {chartTab === 'tender' && (
+                <div>
+                  {data.cashUpiSplit.status === 'unavailable' ? (
+                    <div className="empty-box">{data.cashUpiSplit.note}</div>
+                  ) : (
+                    <div className="bar-chart">
+                      {(() => {
+                        const cash = data.cashUpiSplit.cashPaise ?? 0;
+                        const upi = data.cashUpiSplit.upiPaise ?? 0;
+                        const total = Math.max(1, cash + upi);
+                        return (
+                          <>
+                            <div className="bar-row">
+                              <span>Cash</span>
+                              <div className="bar-track" aria-hidden="true">
+                                <div
+                                  className="bar-fill-charcoal"
+                                  style={{ width: `${Math.round((cash / total) * 100)}%` }}
+                                />
+                              </div>
+                              <span className="bar-val">{formatInr(cash)}</span>
+                            </div>
+                            <div className="bar-row">
+                              <span>UPI</span>
+                              <div className="bar-track" aria-hidden="true">
+                                <div
+                                  className="bar-fill-orange"
+                                  style={{ width: `${Math.round((upi / total) * 100)}%` }}
+                                />
+                              </div>
+                              <span className="bar-val">{formatInr(upi)}</span>
+                            </div>
+                          </>
+                        );
+                      })()}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {chartTab === 'hours' && (
+                <div>
+                  {data.peakHours.buckets.length === 0 ? (
+                    <div className="empty-box">{data.peakHours.note}</div>
+                  ) : (
+                    <div className="bar-chart">
+                      {data.peakHours.buckets.map((bucket) => (
+                        <div key={bucket.hourLabel} className="bar-row">
+                          <span>{bucket.hourLabel}</span>
+                          <div className="bar-track" aria-hidden="true">
+                            <div
+                              className="bar-fill-orange"
+                              style={{
+                                width: `${Math.round((bucket.netSalesPaise / maxHourSales) * 100)}%`,
+                              }}
+                            />
+                          </div>
+                          <span className="bar-val">
+                            {formatInr(bucket.netSalesPaise)} ({bucket.orders})
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+            </section>
+
+            <section className="rankings-grid" aria-label="Overview rankings">
+              <div className="panel">
+                <div className="panel-header">
+                  <div>
+                    <h2 className="panel-title">Most Ordered Items</h2>
+                    <p className="panel-sub">{data.items.rankingRuleNote}</p>
+                  </div>
+                  <button type="button" className="link-btn" onClick={() => setDetail('items')}>
+                    View all
+                  </button>
+                </div>
+
+                {data.items.top.length === 0 ? (
+                  <div className="empty-box">{data.items.note}</div>
+                ) : (
+                  <div className="table-wrapper" tabIndex={0} role="region" aria-label="Most ordered items">
+                    <table className="data-table">
+                      <caption>Top 5 items by units sold and distinct orders</caption>
+                      <thead>
+                        <tr>
+                          <th>Item</th>
+                          <th className="num">Units</th>
+                          <th className="num">Orders</th>
+                          <th className="num">Sales</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {data.items.top.map((item) => (
+                          <tr
+                            key={item.itemId}
+                            className="clickable"
+                            onClick={() => setDetail('items')}
+                          >
+                            <td>{item.name}</td>
+                            <td className="num">{item.units}</td>
+                            <td className="num">{item.orders}</td>
+                            <td className="num">{formatInr(item.netSalesPaise)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+
+              <div className="panel">
+                <div className="panel-header">
+                  <div>
+                    <h2 className="panel-title">Most Frequent Walk-in Customers</h2>
+                    <p className="panel-sub">{data.walkIns.rankingRuleNote}</p>
+                  </div>
+                  <button type="button" className="link-btn" onClick={() => setDetail('walkins')}>
+                    View all
+                  </button>
+                </div>
+
+                {data.walkIns.top.length === 0 ? (
+                  <div className="empty-box">{data.walkIns.note}</div>
+                ) : (
+                  <div
+                    className="table-wrapper"
+                    tabIndex={0}
+                    role="region"
+                    aria-label="Most frequent walk-in customers"
+                  >
+                    <table className="data-table">
+                      <caption>Top 5 named walk-in regulars by distinct visit days</caption>
+                      <thead>
+                        <tr>
+                          <th>Customer</th>
+                          <th className="num">Visit days</th>
+                          <th className="num">Bills</th>
+                          <th className="num">Spend</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {data.walkIns.top.map((cust) => (
+                          <tr
+                            key={cust.customerId}
+                            className="clickable"
+                            onClick={() => setDetail('walkins')}
+                          >
+                            <td>{cust.name}</td>
+                            <td className="num">{cust.visitDays}</td>
+                            <td className="num">{cust.linkedBills}</td>
+                            <td className="num">{formatInr(cust.totalSpendPaise)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            </section>
+          </div>
+
+          <aside className="context-rail" aria-label="Attention and financial snapshots">
+            <section className="panel">
+              <div className="panel-header">
+                <div>
+                  <h2 className="panel-title">Items Needing Attention</h2>
+                  <p className="panel-sub">{data.attention.count} active item(s)</p>
+                </div>
+                <button type="button" className="link-btn" onClick={() => setDetail('attention')}>
+                  Open
+                </button>
+              </div>
+              <div className="attention-list">
+                {data.attention.items.slice(0, 3).map((item) => (
+                  <div key={item.id} className="attention-item">
+                    <div className="attention-item-title">{item.title}</div>
+                    <div className="attention-item-detail">{item.detail}</div>
+                  </div>
+                ))}
+              </div>
+            </section>
+
+            <section className="panel">
+              <div className="panel-header">
+                <div>
+                  <h2 className="panel-title">Monthly Operating Profit</h2>
+                  <p className="panel-sub">
+                    {data.monthlyPerformance.isEstimated ? 'Estimated · ' : ''}
+                    {data.monthlyPerformance.lastCompleteExpensePeriod ?? 'No complete expense period'}
+                  </p>
+                </div>
+                <button type="button" className="link-btn" onClick={() => setDetail('monthly')}>
+                  Detail
+                </button>
+              </div>
+              {data.monthlyPerformance.status === 'unavailable' ? (
+                <div className="empty-box">{data.monthlyPerformance.note}</div>
+              ) : (
+                <div>
+                  <div className="metric-row">
+                    <span>Operating Profit (Est.)</span>
+                    <strong>{formatInr(data.monthlyPerformance.operatingProfitPaise)}</strong>
+                  </div>
+                  <div className="metric-row">
+                    <span>Operating Margin</span>
+                    <strong>{data.monthlyPerformance.operatingMarginPct}%</strong>
+                  </div>
+                  <div className="metric-row">
+                    <span>Expenses &amp; Overhead</span>
+                    <strong>{formatInr(data.monthlyPerformance.overheadPaise)}</strong>
+                  </div>
+                </div>
+              )}
+            </section>
+
+            <section className="panel">
+              <div className="panel-header">
+                <div>
+                  <h2 className="panel-title">Ad Spend &amp; Growth</h2>
+                  <p className="panel-sub">Budget vs actual platform spend</p>
+                </div>
+                <button type="button" className="link-btn" onClick={() => setDetail('growth')}>
+                  Detail
+                </button>
+              </div>
+              {data.growth.status === 'unavailable' ? (
+                <div className="empty-box">{data.growth.note}</div>
+              ) : (
+                <div>
+                  <div className="metric-row">
+                    <span>Monthly Ad Budget</span>
+                    <strong>{formatInr(data.growth.totalBudgetPaise)}</strong>
+                  </div>
+                  <div className="metric-row">
+                    <span>Actual Ad Spend</span>
+                    <strong>{formatInr(data.growth.totalSpendPaise)}</strong>
+                  </div>
+                </div>
+              )}
+            </section>
+          </aside>
+        </main>
+      </div>
+
+      <dialog
+        ref={dialogRef}
+        className="detail-dialog"
+        aria-labelledby="detail-dialog-title"
+        onClose={() => setDetail(null)}
+      >
+        <div className="dialog-head">
+          <h1 id="detail-dialog-title">
+            {detail === 'today' && 'Today & Channel Breakdown'}
+            {detail === 'items' && 'Item Rankings, Margins & Pairs'}
+            {detail === 'walkins' && 'Walk-in Customers & Loyalty'}
+            {detail === 'monthly' && 'Monthly Performance (Estimated)'}
+            {detail === 'growth' && 'Ad Spend & Attributed Orders'}
+            {detail === 'attention' && 'Items Needing Attention'}
+          </h1>
+          <button type="button" className="link-btn" onClick={() => setDetail(null)}>
+            Close
+          </button>
+        </div>
+
+        <div className="dialog-body">
+          {detail === 'today' && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+              <p style={{ margin: 0, fontSize: '0.88rem' }}>{data.coverage.headline}</p>
+              <div className="table-wrapper" tabIndex={0} role="region" aria-label="Channel breakdown">
+                <table className="data-table">
+                  <thead>
+                    <tr>
+                      <th>Channel</th>
+                      <th>Status</th>
+                      <th className="num">Orders</th>
+                      <th className="num">Net Sales</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {data.coverage.channels.map((c) => (
+                      <tr key={c.channel}>
+                        <td>{c.label}</td>
+                        <td>{c.status.replace('_', ' ')}</td>
+                        <td className="num">{c.orders ?? '—'}</td>
+                        <td className="num">{formatInr(c.netSalesPaise)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <div className="empty-box">{data.cashUpiSplit.note}</div>
+            </div>
+          )}
+
+          {detail === 'items' && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+              <p style={{ margin: 0, fontSize: '0.84rem', color: 'var(--ink-muted)' }}>
+                {data.items.rankingRuleNote} {data.items.note}
+              </p>
+              {data.items.all.length === 0 ? (
+                <div className="empty-box">{data.items.note}</div>
+              ) : (
+                <>
+                  <div className="table-wrapper" tabIndex={0} role="region" aria-label="Full item rankings">
+                    <table className="data-table">
+                      <thead>
+                        <tr>
+                          <th>Item</th>
+                          <th className="num">Units</th>
+                          <th className="num">Orders</th>
+                          <th className="num">Net Sales</th>
+                          <th className="num">Margin (Est.)</th>
+                          <th>Sold Out</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {data.items.all.map((item) => (
+                          <tr key={item.itemId}>
+                            <td>{item.name}</td>
+                            <td className="num">{item.units}</td>
+                            <td className="num">{item.orders}</td>
+                            <td className="num">{formatInr(item.netSalesPaise)}</td>
+                            <td className="num">
+                              {item.marginStatus === 'estimated'
+                                ? `${formatInr(item.estimatedMarginPaise)} (${item.estimatedMarginPct}%)`
+                                : 'Cost missing'}
+                            </td>
+                            <td>{item.soldOutTime ?? 'In stock'}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                  <div>
+                    <h2 style={{ fontSize: '0.92rem', margin: '8px 0 6px' }}>Common Item Pairs</h2>
+                    {data.items.pairs.map((p) => (
+                      <div key={p.pairLabel} className="metric-row">
+                        <span>{p.pairLabel}</span>
+                        <strong>{p.coOrders} co-orders</strong>
+                      </div>
+                    ))}
+                  </div>
+                </>
+              )}
+            </div>
+          )}
+
+          {detail === 'walkins' && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+              <p style={{ margin: 0, fontSize: '0.84rem', color: 'var(--ink-muted)' }}>
+                {data.walkIns.rankingRuleNote}
+              </p>
+              {data.walkIns.all.length === 0 ? (
+                <div className="empty-box">{data.walkIns.note}</div>
+              ) : (
+                <>
+                  <div className="metric-row">
+                    <span>Linked-bill coverage</span>
+                    <strong>{data.walkIns.linkedBillCoveragePct}%</strong>
+                  </div>
+                  <div className="metric-row">
+                    <span>First vs Returning visits</span>
+                    <strong>
+                      {data.walkIns.firstVisitCount} first · {data.walkIns.returningVisitCount}{' '}
+                      returning
+                    </strong>
+                  </div>
+                  <div className="metric-row">
+                    <span>Mature 30-day repeat cohort</span>
+                    <strong>{data.walkIns.repeat30DayCohortPct}%</strong>
+                  </div>
+                  <div className="table-wrapper" tabIndex={0} role="region" aria-label="Full walk-in rankings">
+                    <table className="data-table">
+                      <thead>
+                        <tr>
+                          <th>Customer</th>
+                          <th className="num">Visit days</th>
+                          <th className="num">Bills</th>
+                          <th className="num">Avg bill</th>
+                          <th>Last visit</th>
+                          <th>Loyalty</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {data.walkIns.all.map((c) => (
+                          <tr key={c.customerId}>
+                            <td>{c.name}</td>
+                            <td className="num">{c.visitDays}</td>
+                            <td className="num">{c.linkedBills}</td>
+                            <td className="num">{formatInr(c.avgBillPaise)}</td>
+                            <td>{c.lastVisitDate}</td>
+                            <td>{c.rewardProgressLabel}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </>
+              )}
+            </div>
+          )}
+
+          {detail === 'monthly' && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+              {data.monthlyPerformance.status === 'unavailable' ? (
+                <div className="empty-box">{data.monthlyPerformance.note}</div>
+              ) : (
+                <>
+                  <p style={{ margin: 0, fontSize: '0.84rem', color: 'var(--ink-muted)' }}>
+                    {data.monthlyPerformance.note}
+                  </p>
+                  <div className="metric-row">
+                    <span>Revenue</span>
+                    <strong>{formatInr(data.monthlyPerformance.revenuePaise)}</strong>
+                  </div>
+                  <div className="metric-row">
+                    <span>Estimated Ingredient &amp; Packaging COGS</span>
+                    <strong>{formatInr(data.monthlyPerformance.cogsPaise)}</strong>
+                  </div>
+                  <div className="metric-row">
+                    <span>Platform Fees</span>
+                    <strong>{formatInr(data.monthlyPerformance.platformFeesPaise)}</strong>
+                  </div>
+                  <div className="metric-row">
+                    <span>Ad Spend</span>
+                    <strong>{formatInr(data.monthlyPerformance.adSpendPaise)}</strong>
+                  </div>
+                  <div className="metric-row">
+                    <span>Shared Overhead</span>
+                    <strong>{formatInr(data.monthlyPerformance.overheadPaise)}</strong>
+                  </div>
+                  <div className="metric-row">
+                    <span>Operating Profit (Est.)</span>
+                    <strong>
+                      {formatInr(data.monthlyPerformance.operatingProfitPaise)} (
+                      {data.monthlyPerformance.operatingMarginPct}%)
+                    </strong>
+                  </div>
+                </>
+              )}
+            </div>
+          )}
+
+          {detail === 'growth' && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+              {data.growth.status === 'unavailable' ? (
+                <div className="empty-box">{data.growth.note}</div>
+              ) : (
+                <div className="table-wrapper" tabIndex={0} role="region" aria-label="Growth platforms">
+                  <table className="data-table">
+                    <thead>
+                      <tr>
+                        <th>Platform</th>
+                        <th className="num">Budget</th>
+                        <th className="num">Spend</th>
+                        <th className="num">Attributed Orders</th>
+                        <th>Source &amp; Break-even</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {data.growth.platforms.map((p) => (
+                        <tr key={p.platform}>
+                          <td>{p.platform}</td>
+                          <td className="num">{formatInr(p.budgetPaise)}</td>
+                          <td className="num">{formatInr(p.spendPaise)}</td>
+                          <td className="num">{p.attributedOrders}</td>
+                          <td>
+                            {p.attributionSource} · {p.breakEvenStatus}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          )}
+
+          {detail === 'attention' && (
+            <div className="attention-list">
+              {data.attention.items.map((item) => (
+                <div key={item.id} className="attention-item">
+                  <div className="attention-item-title">
+                    {item.title} ({item.owningModule})
+                  </div>
+                  <div className="attention-item-detail">{item.detail}</div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </dialog>
+    </div>
+  );
+}
