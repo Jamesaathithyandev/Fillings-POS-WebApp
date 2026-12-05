@@ -622,6 +622,132 @@ export async function getDashboardData(
     });
   }
 
+  let walkInsData: DashboardPayload['walkIns'] = emptyWalkIns(
+    hasCustomers
+      ? 'No linked walk-in customer bills recorded yet.'
+      : 'Requires walk-in bills linked to customer profiles (customers/ and loyalty/).',
+  );
+
+  if (hasCustomers && hasSales && channel !== 'swiggy' && channel !== 'zomato') {
+    const [custRankRes, dayCovRes, cohortRes] = await Promise.all([
+      pool.query<{
+        id: string;
+        name: string;
+        visit_days: string;
+        linked_bills: string;
+        total_spend_paise: string;
+        last_visit_date: string;
+      }>(
+        `SELECT
+           c.id, c.name,
+           COUNT(DISTINCT b.business_date)::bigint AS visit_days,
+           COUNT(DISTINCT b.id)::bigint AS linked_bills,
+           COALESCE(SUM(b.total_paise), 0)::bigint AS total_spend_paise,
+           to_char(MAX(b.business_date), 'YYYY-MM-DD') AS last_visit_date
+         FROM customers c
+         JOIN sales_bills b ON b.customer_id = c.id
+         WHERE b.status = 'paid'
+         GROUP BY c.id
+         ORDER BY visit_days DESC, total_spend_paise DESC, linked_bills DESC, c.name ASC`,
+      ),
+      pool.query<{
+        total_bills: string;
+        linked_bills: string;
+        first_visits: string;
+        returning_visits: string;
+      }>(
+        `WITH day_bills AS (
+           SELECT id, customer_id FROM sales_bills
+           WHERE business_date = $1 AND status = 'paid'
+         ),
+         first_visits AS (
+           SELECT customer_id, MIN(business_date) AS first_date
+           FROM sales_bills
+           WHERE status = 'paid' AND customer_id IS NOT NULL
+           GROUP BY customer_id
+         ),
+         day_customers AS (
+           SELECT DISTINCT db.customer_id, fv.first_date
+           FROM day_bills db
+           JOIN first_visits fv ON fv.customer_id = db.customer_id
+           WHERE db.customer_id IS NOT NULL
+         )
+         SELECT
+           (SELECT COUNT(*) FROM day_bills)::bigint AS total_bills,
+           (SELECT COUNT(*) FROM day_bills WHERE customer_id IS NOT NULL)::bigint AS linked_bills,
+           (SELECT COUNT(*) FROM day_customers WHERE first_date = $1::date)::bigint AS first_visits,
+           (SELECT COUNT(*) FROM day_customers WHERE first_date < $1::date)::bigint AS returning_visits`,
+        [businessDate],
+      ),
+      pool.query<{ mature_count: string; returned_count: string }>(
+        `WITH first_visits AS (
+           SELECT customer_id, MIN(business_date) AS first_date
+           FROM sales_bills
+           WHERE status = 'paid' AND customer_id IS NOT NULL
+           GROUP BY customer_id
+         ),
+         mature AS (
+           SELECT customer_id, first_date
+           FROM first_visits
+           WHERE first_date <= ($1::date - INTERVAL '30 days')
+         ),
+         returned AS (
+           SELECT DISTINCT m.customer_id
+           FROM mature m
+           JOIN sales_bills b ON b.customer_id = m.customer_id
+           WHERE b.status = 'paid'
+             AND b.business_date > m.first_date
+             AND b.business_date <= (m.first_date + INTERVAL '30 days')
+         )
+         SELECT
+           (SELECT COUNT(*) FROM mature)::bigint AS mature_count,
+           (SELECT COUNT(*) FROM returned)::bigint AS returned_count`,
+        [businessDate],
+      ),
+    ]);
+
+    const rankedCustomers = custRankRes.rows.map((r) => {
+      const bills = Number(r.linked_bills);
+      const spend = Number(r.total_spend_paise);
+      return {
+        customerId: r.id,
+        name: r.name,
+        visitDays: Number(r.visit_days),
+        linkedBills: bills,
+        totalSpendPaise: spend,
+        avgBillPaise: bills > 0 ? Math.round(spend / bills) : null,
+        lastVisitDate: r.last_visit_date,
+        rewardProgressLabel: 'Loyalty queued',
+      };
+    });
+
+    const covRow = dayCovRes.rows[0];
+    const totalDayBills = Number(covRow?.total_bills ?? 0);
+    const linkedDayBills = Number(covRow?.linked_bills ?? 0);
+    const linkedBillCoveragePct =
+      totalDayBills > 0 ? Number(((linkedDayBills / totalDayBills) * 100).toFixed(1)) : null;
+
+    const cohortRow = cohortRes.rows[0];
+    const matureCount = Number(cohortRow?.mature_count ?? 0);
+    const returnedCount = Number(cohortRow?.returned_count ?? 0);
+    const repeat30DayCohortPct =
+      matureCount > 0 ? Number(((returnedCount / matureCount) * 100).toFixed(1)) : null;
+
+    if (rankedCustomers.length > 0 || totalDayBills > 0) {
+      walkInsData = {
+        status: rankedCustomers.length > 0 ? 'available' : 'unavailable',
+        rankingRuleNote: '2 linked bills from 1 customer on 1 cafe business day = 2 bills and 1 visit day.',
+        note: 'Loyalty points and rewards remain queued until loyalty/ is built.',
+        linkedBillCoveragePct,
+        firstVisitCount: Number(covRow?.first_visits ?? 0),
+        returningVisitCount: Number(covRow?.returning_visits ?? 0),
+        repeat30DayCohortPct,
+        top: rankedCustomers.slice(0, 5),
+        all: rankedCustomers,
+      };
+    }
+  }
+
   return {
     mode: 'live',
     businessDate,
@@ -696,7 +822,7 @@ export async function getDashboardData(
             all: rankedItems,
             pairs: itemPairs,
           },
-    walkIns: emptyWalkIns('Requires walk-in bills linked to customer profiles (customers/ and loyalty/).'),
+    walkIns: walkInsData,
     monthlyPerformance: emptyMonthly(
       'Requires confirmed sales, delivery settlements, posted expenses (expenses/), and recipe costs (inventory/).',
     ),

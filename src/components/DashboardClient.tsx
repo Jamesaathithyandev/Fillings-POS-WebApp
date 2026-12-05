@@ -39,7 +39,7 @@ const NAV_MODULES = [
   { name: 'Sales & Counter', href: '/sales', active: false, state: 'Approved' },
   { name: 'Menu', href: '/menu', active: false, state: 'Approved' },
   { name: 'Delivery', href: '/delivery', active: false, state: 'Ready' },
-  { name: 'Customers', active: false, state: 'Queued' },
+  { name: 'Customers', href: '/customers', active: false, state: 'Ready' },
   { name: 'Loyalty', active: false, state: 'Queued' },
   { name: 'Expenses', active: false, state: 'Queued' },
   { name: 'Growth', active: false, state: 'Queued' },

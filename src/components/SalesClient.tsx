@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import type { CustomerProfile } from '@/backend/modules/customers/types';
 import type { MenuItemView } from '@/backend/modules/menu/types';
 import type {
   PaymentTender,
@@ -35,7 +36,7 @@ const NAV_MODULES = [
   { name: 'Sales & Counter', href: '/sales', active: true, state: 'Active' },
   { name: 'Menu', href: '/menu', active: false, state: 'Approved' },
   { name: 'Delivery', href: '/delivery', active: false, state: 'Ready' },
-  { name: 'Customers', href: null, active: false, state: 'Queued' },
+  { name: 'Customers', href: '/customers', active: false, state: 'Ready' },
   { name: 'Loyalty', href: null, active: false, state: 'Queued' },
   { name: 'Expenses', href: null, active: false, state: 'Queued' },
   { name: 'Growth', href: null, active: false, state: 'Queued' },
@@ -61,6 +62,13 @@ export default function SalesClient({ initialData }: { initialData: SalesWorkspa
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [staleChanges, setStaleChanges] = useState<string[]>([]);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
+
+  // Optional walk-in customer link
+  const [selectedCustomer, setSelectedCustomer] = useState<CustomerProfile | null>(null);
+  const [custQuery, setCustQuery] = useState('');
+  const [custMatches, setCustMatches] = useState<CustomerProfile[]>([]);
+  const [quickName, setQuickName] = useState('');
+  const [duplicateCustomer, setDuplicateCustomer] = useState<CustomerProfile | null>(null);
 
   // Size / Add-on picker modal
   const [pickingItem, setPickingItem] = useState<MenuItemView | null>(null);
@@ -112,6 +120,58 @@ export default function SalesClient({ initialData }: { initialData: SalesWorkspa
 
   function resetIdempotencyKey() {
     setIdempotencyKey(crypto.randomUUID());
+  }
+
+  async function handleCustomerSearch(q: string) {
+    setCustQuery(q);
+    setDuplicateCustomer(null);
+    if (!data.customersAvailable || q.trim().length < 2) {
+      setCustMatches([]);
+      return;
+    }
+    const res = await fetch(`/api/customers/lookup?q=${encodeURIComponent(q.trim())}`, {
+      cache: 'no-store',
+    });
+    if (res.ok) {
+      const json = (await res.json()) as { customers: CustomerProfile[] };
+      setCustMatches(json.customers);
+    }
+  }
+
+  async function handleQuickAddCustomer() {
+    if (!quickName.trim() || !custQuery.trim()) return;
+    setBusy(true);
+    setErrorMsg(null);
+    setDuplicateCustomer(null);
+    try {
+      const res = await fetch('/api/customers', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: quickName.trim(), phone: custQuery.trim() }),
+      });
+      const body = (await res.json().catch(() => ({}))) as {
+        customer?: CustomerProfile;
+        error?: string;
+        code?: string;
+        existingCustomer?: CustomerProfile;
+      };
+      if (res.status === 409 && body.code === 'DUPLICATE_PHONE' && body.existingCustomer) {
+        setDuplicateCustomer(body.existingCustomer);
+        return;
+      }
+      if (!res.ok || !body.customer) {
+        throw new Error(body.error || 'Could not create customer.');
+      }
+      setSelectedCustomer(body.customer);
+      setCustQuery('');
+      setQuickName('');
+      setCustMatches([]);
+      resetIdempotencyKey();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Could not add customer.');
+    } finally {
+      setBusy(false);
+    }
   }
 
   function addLineToCart(item: MenuItemView, sizeId: string | null, addonIds: string[]) {
@@ -198,7 +258,7 @@ export default function SalesClient({ initialData }: { initialData: SalesWorkspa
         body: JSON.stringify({
           idempotencyKey,
           businessDate,
-          customerId: null,
+          customerId: selectedCustomer?.id ?? null,
           paymentTender: tender,
           cashReceivedPaise: tender === 'cash' ? cashReceivedPaise : null,
           upiConfirmed: tender === 'upi' ? upiConfirmed : false,
@@ -237,6 +297,9 @@ export default function SalesClient({ initialData }: { initialData: SalesWorkspa
 
       if (body.bill) {
         setCart([]);
+        setSelectedCustomer(null);
+        setCustQuery('');
+        setCustMatches([]);
         setCashReceivedRupees('');
         setUpiConfirmed(false);
         resetIdempotencyKey();
@@ -657,6 +720,96 @@ export default function SalesClient({ initialData }: { initialData: SalesWorkspa
                     <strong>Payable Total</strong>
                     <strong>{formatInr(cartTotalPaise)}</strong>
                   </div>
+
+                  {data.customersAvailable && (
+                    <div style={{ borderTop: '1px solid var(--border)', paddingTop: '8px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                      <div style={{ fontSize: '0.78rem', fontWeight: 600 }}>Walk-in Customer (optional)</div>
+                      {selectedCustomer ? (
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: 'var(--accent-soft)', padding: '6px 10px', borderRadius: '8px', fontSize: '0.82rem' }}>
+                          <span>
+                            <strong>{selectedCustomer.name}</strong> ({selectedCustomer.phoneDisplay})
+                          </span>
+                          <button
+                            type="button"
+                            className="link-btn"
+                            onClick={() => {
+                              setSelectedCustomer(null);
+                              resetIdempotencyKey();
+                            }}
+                          >
+                            Guest
+                          </button>
+                        </div>
+                      ) : (
+                        <>
+                          <input
+                            type="search"
+                            placeholder="Phone or name…"
+                            value={custQuery}
+                            onChange={(e) => handleCustomerSearch(e.target.value)}
+                            style={{ padding: '7px 9px', borderRadius: '8px', border: '1px solid var(--border)', fontSize: '0.82rem' }}
+                          />
+                          {custMatches.length > 0 && (
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                              {custMatches.map((m) => (
+                                <button
+                                  key={m.id}
+                                  type="button"
+                                  className="link-btn"
+                                  style={{ textAlign: 'left' }}
+                                  onClick={() => {
+                                    setSelectedCustomer(m);
+                                    setCustMatches([]);
+                                    setCustQuery('');
+                                    resetIdempotencyKey();
+                                  }}
+                                >
+                                  Link {m.name} ({m.phoneDisplay})
+                                </button>
+                              ))}
+                            </div>
+                          )}
+                          {custQuery.replace(/\D/g, '').length >= 10 && custMatches.length === 0 && (
+                            <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                              <input
+                                type="text"
+                                placeholder="New customer name"
+                                value={quickName}
+                                onChange={(e) => setQuickName(e.target.value)}
+                                style={{ flex: 1, minWidth: 120, padding: '6px 8px', borderRadius: '8px', border: '1px solid var(--border)', fontSize: '0.8rem' }}
+                              />
+                              <button
+                                type="button"
+                                className="link-btn"
+                                disabled={busy || !quickName.trim()}
+                                onClick={handleQuickAddCustomer}
+                              >
+                                Add &amp; Link
+                              </button>
+                            </div>
+                          )}
+                          {duplicateCustomer && (
+                            <div style={{ fontSize: '0.78rem', background: 'var(--warn-bg)', color: 'var(--warn)', padding: '6px 8px', borderRadius: '8px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                              <span>Existing: <strong>{duplicateCustomer.name}</strong></span>
+                              <button
+                                type="button"
+                                className="link-btn"
+                                onClick={() => {
+                                  setSelectedCustomer(duplicateCustomer);
+                                  setDuplicateCustomer(null);
+                                  setCustQuery('');
+                                  setQuickName('');
+                                  resetIdempotencyKey();
+                                }}
+                              >
+                                Link Existing
+                              </button>
+                            </div>
+                          )}
+                        </>
+                      )}
+                    </div>
+                  )}
 
                   {/* Payment Tender */}
                   <div className="mode-toggle" role="group" aria-label="Payment tender" style={{ width: '100%' }}>

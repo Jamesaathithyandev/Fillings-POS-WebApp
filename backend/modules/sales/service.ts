@@ -387,6 +387,13 @@ export async function createPaidBill(
 
   await pool.query('BEGIN');
   try {
+    if (input.customerId) {
+      const custRes = await pool.query('SELECT 1 FROM customers WHERE id = $1', [input.customerId]);
+      if (custRes.rowCount === 0) {
+        throw new SalesError('Selected customer profile was not found.', 400);
+      }
+    }
+
     const countRes = await pool.query<{ cnt: string }>(
       'SELECT COUNT(*)::text AS cnt FROM sales_bills WHERE business_date = $1',
       [businessDate],
