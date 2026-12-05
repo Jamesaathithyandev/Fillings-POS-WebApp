@@ -704,6 +704,17 @@ export default function SalesClient({ initialData }: { initialData: SalesWorkspa
         <div className="workspace-grid" style={{ padding: 0 }}>
           {/* Left: Menu */}
           <div className={`primary-stack${mobileCartOpen ? ' counter-hide-mobile' : ''}`}>
+            <section className="counter-hero">
+              <div><h2>Counter menu</h2><span>{data.categories.length} categories · {filteredMenu.length} matching items</span></div>
+            </section>
+            {data.heldOrders.length > 0 && (
+              <section className="ticket-strip" aria-label="Orders on hold">
+                <button className="ticket-index" onClick={() => setActiveTab('held')}>Held orders <strong>{data.heldOrders.length}</strong></button>
+                {data.heldOrders.slice(0, 3).map(ticket => (
+                  <button key={ticket.id} onClick={() => setActiveTab('held')}><strong>{ticket.ticketLabel}</strong><small>{ticket.orderType === 'takeaway' ? 'Takeaway' : 'Dine-in'} · {formatInr(ticket.estimatedTotalPaise)}</small></button>
+                ))}
+              </section>
+            )}
             <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
               <div className="control-group" style={{ flex: 1, minWidth: 200 }}>
                 <label htmlFor="sales-search">Search</label>
@@ -743,7 +754,7 @@ export default function SalesClient({ initialData }: { initialData: SalesWorkspa
               <div className="empty-box">No menu items match this filter.</div>
             ) : (
               <section
-                aria-label="Counter menu"
+                className="dish-grid" aria-label="Counter menu"
                 style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(175px, 1fr))', gap: '10px' }}
               >
                 {filteredMenu.map((item) => (
@@ -752,7 +763,7 @@ export default function SalesClient({ initialData }: { initialData: SalesWorkspa
                     type="button"
                     disabled={!item.isEffectivelyAvailable || !data.migrationApplied}
                     onClick={() => handleMenuCardClick(item)}
-                    className="panel"
+                    className="panel dish-card"
                     style={{
                       padding: 0,
                       overflow: 'hidden',
@@ -762,11 +773,11 @@ export default function SalesClient({ initialData }: { initialData: SalesWorkspa
                     }}
                   >
                     {item.photoStorageId ? (
-                      <div style={{ height: 84, background: 'var(--surface-muted)', borderBottom: '1px solid var(--border)', overflow: 'hidden' }}>
+                      <div className="dish-photo" style={{ height: 84, background: 'var(--surface-muted)', borderBottom: '1px solid var(--border)', overflow: 'hidden' }}>
                         <img src={`/api/menu/photos/${item.photoStorageId}`} alt={item.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
                       </div>
                     ) : (
-                      <div style={{ padding: '6px 10px 0', fontSize: '0.7rem', color: 'var(--ink-muted)' }}>
+                      <div className="dish-category" style={{ padding: '6px 10px 0', fontSize: '0.7rem', color: 'var(--ink-muted)' }}>
                         {item.categoryName}
                       </div>
                     )}

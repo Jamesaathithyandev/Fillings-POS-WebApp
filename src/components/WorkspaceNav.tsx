@@ -1,0 +1,35 @@
+import Link from 'next/link';
+import { APP_NAV } from '@/lib/nav';
+
+const icons: Record<string, string> = {
+  '/': 'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
+  '/sales': 'M3 5h18v11H3z M9 20h6 M12 16v4',
+  '/menu': 'M4 17a8 8 0 0 1 16 0 M2 18h20 M12 6V4',
+  '/delivery': 'M2 6h12v10H2z M14 9h4l4 5v2h-8 M7 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4 M18 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4',
+  '/customers': 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8 M4 21a8 8 0 0 1 16 0',
+  '/expenses': 'M5 3h14v18l-3-2-4 2-4-2-3 2z M8 8h8 M8 12h6',
+  '/growth': 'M3 18l7-7 4 3 7-9 M15 5h6v6',
+  '/inventory': 'M3 7l9-4 9 4-9 4z M3 7v10l9 4 9-4V7 M12 11v10',
+  '/reports': 'M4 4v16h17 M8 16v-5 M13 16V7 M18 16V9',
+  '/settings': 'M3 6h8m4 0h6 M3 12h2m4 0h12 M3 18h11m4 0h3 M11 3v6 M7 9v6 M16 15v6',
+};
+
+export default function WorkspaceNav({ activePath }: { activePath: string }) {
+  return (
+    <aside className="workspace-nav">
+      <Link className="cafe-wordmark" href="/">
+        <span aria-hidden="true">f.</span> Fillings Cafe
+      </Link>
+      <nav aria-label="Workspace">
+        {APP_NAV.map(item => (
+          <Link key={item.href} href={item.href} aria-current={item.href === activePath ? 'page' : undefined}>
+            <svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+              <path d={icons[item.href]} />
+            </svg>
+            {item.name}
+          </Link>
+        ))}
+      </nav>
+    </aside>
+  );
+}

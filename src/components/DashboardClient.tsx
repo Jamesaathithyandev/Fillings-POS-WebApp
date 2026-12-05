@@ -1,9 +1,9 @@
 'use client';
 
+import WorkspaceNav from './WorkspaceNav';
+
 import { useEffect, useRef, useState } from 'react';
-import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { APP_NAV } from '@/lib/nav';
 import type {
   ChannelFilter,
   DashboardPayload,
@@ -35,10 +35,6 @@ function dayStatusBadge(status: DayStatus): { label: string; className: string }
   }
 }
 
-const NAV_MODULES = APP_NAV.map((item) => ({
-  ...item,
-  active: item.href === '/',
-}));
 
 export default function DashboardClient({ initialData }: { initialData: DashboardPayload }) {
   const router = useRouter();
@@ -121,24 +117,7 @@ export default function DashboardClient({ initialData }: { initialData: Dashboar
 
   return (
     <div className="app-shell">
-      <aside className="left-rail" aria-label="Workspace navigation">
-        <div className="brand-mark">
-          <div className="brand-dot" aria-hidden="true">F</div>
-          <div>
-            <div className="brand-title">Fillings Cafe</div>
-            <div className="brand-sub">Owner POS · INR</div>
-          </div>
-        </div>
-        <ul className="nav-list">
-          {NAV_MODULES.map((item) => (
-            <li key={item.name} className={`nav-item${item.active ? ' active' : ''}`}>
-              <Link href={item.href} style={{ color: 'inherit', textDecoration: 'none', flex: 1 }}>
-                {item.name}
-              </Link>
-            </li>
-          ))}
-        </ul>
-      </aside>
+      <WorkspaceNav activePath="/" />
 
       <div className="main-column">
         {data.mode === 'preview' && (

@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 
 export default function LoginPage() {
   const router = useRouter();
+  const [visible, setVisible] = useState(false);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -38,108 +39,23 @@ export default function LoginPage() {
   }
 
   return (
-    <main
-      style={{
-        minHeight: '100vh',
-        display: 'grid',
-        placeItems: 'center',
-        padding: '24px',
-        background: 'var(--canvas)',
-      }}
-    >
-      <section
-        className="panel"
-        style={{ width: '100%', maxWidth: '400px', padding: '26px' }}
-        aria-labelledby="login-heading"
-      >
-        <div className="brand-mark" style={{ padding: 0, marginBottom: '18px' }}>
-          <div className="brand-dot" aria-hidden="true">F</div>
-          <div>
-            <div className="brand-title">Fillings Cafe</div>
-            <div className="brand-sub">Single-Owner POS Sign-In</div>
+    <main className="login-scene">
+      <div className="login-story">
+        <span className="login-brand">Fillings Cafe</span>
+        <h1>Every big thing<br />starts small.</h1>
+      </div>
+      <section className="login-card" aria-labelledby="login-heading">
+        <h2 id="login-heading">Log in to your account</h2>
+        <form onSubmit={handleSubmit}>
+          <label htmlFor="owner-email">Email address</label>
+          <input id="owner-email" type="email" autoComplete="username" required value={email} onChange={e => setEmail(e.target.value)} placeholder="Enter your email" />
+          <label htmlFor="owner-password">Password</label>
+          <div className="password-field">
+            <input id="owner-password" type={visible ? 'text' : 'password'} autoComplete="current-password" required value={password} onChange={e => setPassword(e.target.value)} placeholder="Enter your password" />
+            <button type="button" aria-pressed={visible} aria-label="Show password" onClick={() => setVisible(!visible)}>{visible ? 'Hide' : 'Show'}</button>
           </div>
-        </div>
-
-        <h1 id="login-heading" style={{ fontSize: '1.1rem', margin: '0 0 6px' }}>
-          Owner Access Only
-        </h1>
-        <p style={{ fontSize: '0.84rem', color: 'var(--ink-muted)', margin: '0 0 18px' }}>
-          Sign in with your configured owner credentials to view live or preview Dashboard data.
-        </p>
-
-        {error && (
-          <div
-            role="alert"
-            style={{
-              background: 'var(--danger-bg)',
-              color: 'var(--danger)',
-              padding: '10px 12px',
-              borderRadius: '10px',
-              fontSize: '0.84rem',
-              marginBottom: '14px',
-            }}
-          >
-            {error}
-          </div>
-        )}
-
-        <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-            <label htmlFor="owner-email" style={{ fontSize: '0.82rem', fontWeight: 600 }}>
-              Owner Email
-            </label>
-            <input
-              id="owner-email"
-              type="email"
-              required
-              autoComplete="username"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              style={{
-                padding: '9px 11px',
-                borderRadius: '10px',
-                border: '1px solid var(--border)',
-                background: 'var(--surface-muted)',
-              }}
-            />
-          </div>
-
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-            <label htmlFor="owner-password" style={{ fontSize: '0.82rem', fontWeight: 600 }}>
-              Password
-            </label>
-            <input
-              id="owner-password"
-              type="password"
-              required
-              autoComplete="current-password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              style={{
-                padding: '9px 11px',
-                borderRadius: '10px',
-                border: '1px solid var(--border)',
-                background: 'var(--surface-muted)',
-              }}
-            />
-          </div>
-
-          <button
-            type="submit"
-            disabled={submitting}
-            style={{
-              marginTop: '6px',
-              padding: '10px 14px',
-              borderRadius: '10px',
-              border: 0,
-              background: 'var(--accent)',
-              color: '#fff',
-              fontWeight: 600,
-              cursor: submitting ? 'wait' : 'pointer',
-            }}
-          >
-            {submitting ? 'Signing in…' : 'Sign in'}
-          </button>
+          {error && <p role="alert">{error}</p>}
+          <button type="submit" disabled={submitting}>{submitting ? 'Logging in…' : 'Log in'}</button>
         </form>
       </section>
     </main>

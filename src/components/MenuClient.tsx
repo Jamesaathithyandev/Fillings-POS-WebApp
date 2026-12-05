@@ -1,9 +1,9 @@
 'use client';
 
+import WorkspaceNav from './WorkspaceNav';
+
 import { useState, type FormEvent } from 'react';
-import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { APP_NAV } from '@/lib/nav';
 import type {
   AvailabilityMode,
   MenuItemType,
@@ -45,10 +45,6 @@ interface ComboDraft {
   quantity: number;
 }
 
-const NAV_MODULES = APP_NAV.map((item) => ({
-  ...item,
-  active: item.href === '/menu',
-}));
 
 export default function MenuClient({ initialData }: { initialData: MenuPayload }) {
   const router = useRouter();
@@ -338,24 +334,7 @@ export default function MenuClient({ initialData }: { initialData: MenuPayload }
 
   return (
     <div className="app-shell">
-      <aside className="left-rail" aria-label="Workspace navigation">
-        <div className="brand-mark">
-          <div className="brand-dot" aria-hidden="true">F</div>
-          <div>
-            <div className="brand-title">Fillings Cafe</div>
-            <div className="brand-sub">Owner POS · INR</div>
-          </div>
-        </div>
-        <ul className="nav-list">
-          {NAV_MODULES.map((item) => (
-            <li key={item.name} className={`nav-item${item.active ? ' active' : ''}`}>
-              <Link href={item.href} style={{ color: 'inherit', textDecoration: 'none', flex: 1 }}>
-                {item.name}
-              </Link>
-            </li>
-          ))}
-        </ul>
-      </aside>
+      <WorkspaceNav activePath="/menu" />
 
       <div className="main-column">
         <header className="topbar">

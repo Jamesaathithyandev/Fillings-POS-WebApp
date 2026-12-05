@@ -1,5 +1,7 @@
 # Current state
 
+Workspace redesign is ready for owner review on desktop and mobile.
+
 | Area | State |
 | --- | --- |
 | Foundation | GitHub `main` (`Jamesaathithyandev/Fillings-POS-WebApp`). Next.js (`src/app/`), Express (`backend/` + `api/index.ts` + `vercel.json`), pooled Postgres runtime, single-owner auth, and `001_foundation.sql` through `004_delivery.sql` applied on Production Supabase (`wjvkkrupxomewshsbzat`). |

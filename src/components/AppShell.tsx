@@ -1,9 +1,9 @@
 'use client';
 
+import WorkspaceNav from './WorkspaceNav';
+
 import type { ReactNode } from 'react';
-import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { APP_NAV } from '@/lib/nav';
 
 export function formatInr(paise: number | null): string {
   if (paise === null) return '—';
@@ -36,27 +36,7 @@ export default function AppShell({
 
   return (
     <div className="app-shell">
-      <aside className="left-rail" aria-label="Workspace navigation">
-        <div className="brand-mark">
-          <div className="brand-dot" aria-hidden="true">F</div>
-          <div>
-            <div className="brand-title">Fillings Cafe</div>
-            <div className="brand-sub">Owner POS · INR</div>
-          </div>
-        </div>
-        <ul className="nav-list">
-          {APP_NAV.map((item) => {
-            const isActive = item.href === activePath;
-            return (
-              <li key={item.name} className={`nav-item${isActive ? ' active' : ''}`}>
-                <Link href={item.href} style={{ color: 'inherit', textDecoration: 'none', flex: 1 }}>
-                  {item.name}
-                </Link>
-              </li>
-            );
-          })}
-        </ul>
-      </aside>
+      <WorkspaceNav activePath={activePath} />
 
       <div className="main-column">
         <header className="topbar">
@@ -76,16 +56,7 @@ export default function AppShell({
         </main>
       </div>
 
-      <nav className="mobile-bottom-bar" aria-label="Mobile Navigation">
-        {APP_NAV.filter((i) => i.mobileTab).map((tab) => {
-          const isActive = tab.href === activePath;
-          return (
-            <Link key={tab.href} href={tab.href} className={`mobile-tab${isActive ? ' active' : ''}`}>
-              {tab.shortName}
-            </Link>
-          );
-        })}
-      </nav>
+
     </div>
   );
 }
