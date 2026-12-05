@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Pool } from 'pg';
 import { checkDatabaseHealth, tableExists } from '../../database';
+import { getCustomerLoyalty } from '../loyalty/service';
 import type {
   BillStatus,
   PaymentTender,
@@ -63,6 +64,7 @@ export async function lookupCustomers(pool: Pool, rawQuery: string): Promise<Cus
   const hasTable = await tableExists(pool, 'customers');
   if (!hasTable) return [];
 
+  const hasLoyalty = await tableExists(pool, 'loyalty_ledger');
   const q = rawQuery.trim();
   if (!q) return [];
 
@@ -74,13 +76,24 @@ export async function lookupCustomers(pool: Pool, rawQuery: string): Promise<Cus
     phone_normalized: string;
     notes: string;
     created_at: string;
+    loyalty_balance: string;
   }>(
-    `SELECT id, name, phone_display, phone_normalized, notes, created_at
-     FROM customers
-     WHERE LOWER(name) LIKE $1
-        OR ($2 <> '' AND phone_normalized LIKE $3)
-     ORDER BY name ASC
-     LIMIT 10`,
+    hasLoyalty
+      ? `SELECT c.id, c.name, c.phone_display, c.phone_normalized, c.notes, c.created_at,
+                COALESCE(SUM(l.points_delta), 0)::bigint AS loyalty_balance
+         FROM customers c
+         LEFT JOIN loyalty_ledger l ON l.customer_id = c.id
+         WHERE LOWER(c.name) LIKE $1
+            OR ($2 <> '' AND c.phone_normalized LIKE $3)
+         GROUP BY c.id
+         ORDER BY c.name ASC
+         LIMIT 10`
+      : `SELECT id, name, phone_display, phone_normalized, notes, created_at, 0::bigint AS loyalty_balance
+         FROM customers
+         WHERE LOWER(name) LIKE $1
+            OR ($2 <> '' AND phone_normalized LIKE $3)
+         ORDER BY name ASC
+         LIMIT 10`,
     [`%${q.toLowerCase()}%`, phoneDigits, `%${phoneDigits}%`],
   );
 
@@ -91,6 +104,7 @@ export async function lookupCustomers(pool: Pool, rawQuery: string): Promise<Cus
     phoneNormalized: r.phone_normalized,
     notes: r.notes,
     createdAt: r.created_at,
+    loyaltyBalance: Number(r.loyalty_balance),
   }));
 }
 
@@ -331,6 +345,8 @@ export async function getCustomerHistory(
     paymentTender: b.payment_tender,
     cashReceivedPaise: b.cash_received_paise !== null ? Number(b.cash_received_paise) : null,
     changePaise: b.change_paise !== null ? Number(b.change_paise) : null,
+    loyaltyPointsRedeemed: 0,
+    loyaltyDiscountPaise: 0,
     totalPaise: Number(b.total_paise),
     status: b.status,
     paidAt: b.paid_at,
@@ -348,5 +364,6 @@ export async function getCustomerHistory(
       : null,
   }));
 
-  return { customer, bills };
+  const loyalty = await getCustomerLoyalty(pool, customerId);
+  return { customer: { ...customer, loyaltyBalance: loyalty.pointsBalance }, bills, loyalty };
 }

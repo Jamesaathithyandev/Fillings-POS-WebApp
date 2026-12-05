@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { APP_NAV } from '@/lib/nav';
 import type {
   ChannelFilter,
   DashboardPayload,
@@ -34,19 +35,10 @@ function dayStatusBadge(status: DayStatus): { label: string; className: string }
   }
 }
 
-const NAV_MODULES = [
-  { name: 'Dashboard', href: '/', active: true, state: 'Active' },
-  { name: 'Sales & Counter', href: '/sales', active: false, state: 'Approved' },
-  { name: 'Menu', href: '/menu', active: false, state: 'Approved' },
-  { name: 'Delivery', href: '/delivery', active: false, state: 'Ready' },
-  { name: 'Customers', href: '/customers', active: false, state: 'Ready' },
-  { name: 'Loyalty', active: false, state: 'Queued' },
-  { name: 'Expenses', active: false, state: 'Queued' },
-  { name: 'Growth', active: false, state: 'Queued' },
-  { name: 'Inventory', active: false, state: 'Queued' },
-  { name: 'Reports', active: false, state: 'Queued' },
-  { name: 'Settings', active: false, state: 'Queued' },
-];
+const NAV_MODULES = APP_NAV.map((item) => ({
+  ...item,
+  active: item.href === '/',
+}));
 
 export default function DashboardClient({ initialData }: { initialData: DashboardPayload }) {
   const router = useRouter();

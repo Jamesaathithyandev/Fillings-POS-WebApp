@@ -1,3 +1,4 @@
+import type { LoyaltySettings } from '../loyalty/types';
 import type { MenuAddon, MenuCategory, MenuItemView } from '../menu/types';
 
 export type PaymentTender = 'cash' | 'upi';
@@ -48,6 +49,8 @@ export interface SalesBillView {
   paymentTender: PaymentTender;
   cashReceivedPaise: number | null;
   changePaise: number | null;
+  loyaltyPointsRedeemed: number;
+  loyaltyDiscountPaise: number;
   totalPaise: number;
   status: BillStatus;
   paidAt: string;
@@ -71,6 +74,7 @@ export interface CheckoutInput {
   cashReceivedPaise?: number | null;
   upiConfirmed?: boolean;
   expectedTotalPaise?: number;
+  loyaltyPointsToRedeem?: number;
   items: CheckoutLineInput[];
 }
 
@@ -80,6 +84,7 @@ export interface SalesWorkspacePayload {
   businessDate: string;
   dayStatus: WalkInDayStatus;
   customersAvailable: boolean;
+  loyaltySettings: LoyaltySettings;
   categories: MenuCategory[];
   addons: MenuAddon[];
   menuItems: MenuItemView[];

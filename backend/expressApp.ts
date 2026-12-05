@@ -5,6 +5,11 @@ import { createMenuRouter } from './modules/menu/routes';
 import { createSalesRouter } from './modules/sales/routes';
 import { createDeliveryRouter } from './modules/delivery/routes';
 import { createCustomersRouter } from './modules/customers/routes';
+import { createExpensesRouter } from './modules/expenses/routes';
+import { createGrowthRouter } from './modules/growth/routes';
+import { createInventoryRouter } from './modules/inventory/routes';
+import { createReportsRouter } from './modules/reports/routes';
+import { createSettingsRouter } from './modules/settings/routes';
 
 export function createApiApp(): Express {
   const app = express();
@@ -22,6 +27,11 @@ export function createApiApp(): Express {
   app.use('/api/sales', createSalesRouter());
   app.use('/api/delivery', createDeliveryRouter());
   app.use('/api/customers', createCustomersRouter());
+  app.use('/api/expenses', createExpensesRouter());
+  app.use('/api/growth', createGrowthRouter());
+  app.use('/api/inventory', createInventoryRouter());
+  app.use('/api/reports', createReportsRouter());
+  app.use('/api/settings', createSettingsRouter());
 
   // Prevent any unmatched /api/* route from falling through to Next.js pages
   app.all('/api/{*path}', (_req, res) => {

@@ -3,6 +3,7 @@
 import { useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { APP_NAV } from '@/lib/nav';
 import type {
   AvailabilityMode,
   MenuItemType,
@@ -44,19 +45,10 @@ interface ComboDraft {
   quantity: number;
 }
 
-const NAV_MODULES = [
-  { name: 'Dashboard', href: '/', active: false, state: 'Approved' },
-  { name: 'Sales & Counter', href: '/sales', active: false, state: 'Approved' },
-  { name: 'Menu', href: '/menu', active: true, state: 'Active' },
-  { name: 'Delivery', href: '/delivery', active: false, state: 'Ready' },
-  { name: 'Customers', href: '/customers', active: false, state: 'Ready' },
-  { name: 'Loyalty', href: null, active: false, state: 'Queued' },
-  { name: 'Expenses', href: null, active: false, state: 'Queued' },
-  { name: 'Growth', href: null, active: false, state: 'Queued' },
-  { name: 'Inventory', href: null, active: false, state: 'Queued' },
-  { name: 'Reports', href: null, active: false, state: 'Queued' },
-  { name: 'Settings', href: null, active: false, state: 'Queued' },
-];
+const NAV_MODULES = APP_NAV.map((item) => ({
+  ...item,
+  active: item.href === '/menu',
+}));
 
 export default function MenuClient({ initialData }: { initialData: MenuPayload }) {
   const router = useRouter();

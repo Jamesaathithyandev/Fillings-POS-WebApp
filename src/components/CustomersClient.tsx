@@ -3,6 +3,7 @@
 import { useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { APP_NAV } from '@/lib/nav';
 import type {
   CustomerDirectoryPayload,
   CustomerHistoryPayload,
@@ -17,19 +18,10 @@ function formatInr(paise: number | null): string {
     : `₹${rupees.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
-const NAV_MODULES = [
-  { name: 'Dashboard', href: '/', active: false, state: 'Approved' },
-  { name: 'Sales & Counter', href: '/sales', active: false, state: 'Approved' },
-  { name: 'Menu', href: '/menu', active: false, state: 'Approved' },
-  { name: 'Delivery', href: '/delivery', active: false, state: 'Ready' },
-  { name: 'Customers', href: '/customers', active: true, state: 'Active' },
-  { name: 'Loyalty', href: null, active: false, state: 'Queued' },
-  { name: 'Expenses', href: null, active: false, state: 'Queued' },
-  { name: 'Growth', href: null, active: false, state: 'Queued' },
-  { name: 'Inventory', href: null, active: false, state: 'Queued' },
-  { name: 'Reports', href: null, active: false, state: 'Queued' },
-  { name: 'Settings', href: null, active: false, state: 'Queued' },
-];
+const NAV_MODULES = APP_NAV.map((item) => ({
+  ...item,
+  active: item.href === '/customers',
+}));
 
 export default function CustomersClient({ initialData }: { initialData: CustomerDirectoryPayload }) {
   const router = useRouter();
@@ -339,7 +331,7 @@ export default function CustomersClient({ initialData }: { initialData: Customer
                   </h2>
                   <p className="panel-sub">
                     {history
-                      ? `${history.customer.phoneDisplay} · ${history.customer.visitDays} visit day(s), ${history.customer.linkedBills} paid bill(s)`
+                      ? `${history.customer.phoneDisplay} · ${history.customer.visitDays} visit day(s), ${history.customer.linkedBills} paid bill(s) · ${history.loyalty.pointsBalance} pts`
                       : 'Select any customer row'}
                   </p>
                 </div>
@@ -367,6 +359,17 @@ export default function CustomersClient({ initialData }: { initialData: Customer
                       </div>
                     </div>
                   ))}
+                  {history.loyalty.ledger.length > 0 && (
+                    <div style={{ marginTop: 8 }}>
+                      <strong style={{ fontSize: '0.84rem' }}>Loyalty Activity ({history.loyalty.pointsBalance} pts)</strong>
+                      {history.loyalty.ledger.map((l) => (
+                        <div key={l.id} className="metric-row" style={{ fontSize: '0.78rem' }}>
+                          <span>{l.note || l.entryType}</span>
+                          <strong>{l.pointsDelta >= 0 ? `+${l.pointsDelta}` : l.pointsDelta} pts</strong>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
               )}
             </section>

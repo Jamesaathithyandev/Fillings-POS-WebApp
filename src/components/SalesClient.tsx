@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { APP_NAV } from '@/lib/nav';
 import type { CustomerProfile } from '@/backend/modules/customers/types';
 import type { MenuItemView } from '@/backend/modules/menu/types';
 import type {
@@ -31,19 +32,10 @@ interface CartLine {
   unitPricePaise: number;
 }
 
-const NAV_MODULES = [
-  { name: 'Dashboard', href: '/', active: false, state: 'Approved' },
-  { name: 'Sales & Counter', href: '/sales', active: true, state: 'Active' },
-  { name: 'Menu', href: '/menu', active: false, state: 'Approved' },
-  { name: 'Delivery', href: '/delivery', active: false, state: 'Ready' },
-  { name: 'Customers', href: '/customers', active: false, state: 'Ready' },
-  { name: 'Loyalty', href: null, active: false, state: 'Queued' },
-  { name: 'Expenses', href: null, active: false, state: 'Queued' },
-  { name: 'Growth', href: null, active: false, state: 'Queued' },
-  { name: 'Inventory', href: null, active: false, state: 'Queued' },
-  { name: 'Reports', href: null, active: false, state: 'Queued' },
-  { name: 'Settings', href: null, active: false, state: 'Queued' },
-];
+const NAV_MODULES = APP_NAV.map((item) => ({
+  ...item,
+  active: item.href === '/sales',
+}));
 
 export default function SalesClient({ initialData }: { initialData: SalesWorkspacePayload }) {
   const router = useRouter();
@@ -69,6 +61,7 @@ export default function SalesClient({ initialData }: { initialData: SalesWorkspa
   const [custMatches, setCustMatches] = useState<CustomerProfile[]>([]);
   const [quickName, setQuickName] = useState('');
   const [duplicateCustomer, setDuplicateCustomer] = useState<CustomerProfile | null>(null);
+  const [redeemPointsInput, setRedeemPointsInput] = useState('');
 
   // Size / Add-on picker modal
   const [pickingItem, setPickingItem] = useState<MenuItemView | null>(null);
@@ -235,13 +228,23 @@ export default function SalesClient({ initialData }: { initialData: SalesWorkspa
   }
 
   const cartTotalPaise = cart.reduce((sum, l) => sum + l.unitPricePaise * l.quantity, 0);
+  const redeemPoints =
+    selectedCustomer && data.loyaltySettings.isEnabled && redeemPointsInput.trim() !== ''
+      ? Math.max(0, Math.floor(Number(redeemPointsInput) || 0))
+      : 0;
+  const loyaltyDiscountPaise =
+    redeemPoints >= data.loyaltySettings.minRedeemPoints &&
+    redeemPoints <= (selectedCustomer?.loyaltyBalance ?? 0)
+      ? Math.min(redeemPoints * data.loyaltySettings.redeemPaisePerPoint, cartTotalPaise)
+      : 0;
+  const payableTotalPaise = Math.max(0, cartTotalPaise - loyaltyDiscountPaise);
   const cashReceivedPaise =
     cashReceivedRupees.trim() === ''
-      ? cartTotalPaise
+      ? payableTotalPaise
       : Math.round(Number(cashReceivedRupees) * 100);
   const changePaise =
     tender === 'cash' && !Number.isNaN(cashReceivedPaise)
-      ? Math.max(0, cashReceivedPaise - cartTotalPaise)
+      ? Math.max(0, cashReceivedPaise - payableTotalPaise)
       : 0;
 
   async function handlePay() {
@@ -262,7 +265,8 @@ export default function SalesClient({ initialData }: { initialData: SalesWorkspa
           paymentTender: tender,
           cashReceivedPaise: tender === 'cash' ? cashReceivedPaise : null,
           upiConfirmed: tender === 'upi' ? upiConfirmed : false,
-          expectedTotalPaise: cartTotalPaise,
+          expectedTotalPaise: payableTotalPaise,
+          loyaltyPointsToRedeem: redeemPoints,
           items: cart.map((l) => ({
             itemId: l.itemId,
             sizeId: l.sizeId,
@@ -298,6 +302,7 @@ export default function SalesClient({ initialData }: { initialData: SalesWorkspa
       if (body.bill) {
         setCart([]);
         setSelectedCustomer(null);
+        setRedeemPointsInput('');
         setCustQuery('');
         setCustMatches([]);
         setCashReceivedRupees('');
@@ -716,29 +721,63 @@ export default function SalesClient({ initialData }: { initialData: SalesWorkspa
                     </div>
                   ))}
 
+                  {loyaltyDiscountPaise > 0 && (
+                    <div className="metric-row" style={{ fontSize: '0.86rem', color: 'var(--ok)' }}>
+                      <span>Loyalty Discount ({redeemPoints} pts)</span>
+                      <strong>−{formatInr(loyaltyDiscountPaise)}</strong>
+                    </div>
+                  )}
+
                   <div className="metric-row" style={{ fontSize: '1rem' }}>
                     <strong>Payable Total</strong>
-                    <strong>{formatInr(cartTotalPaise)}</strong>
+                    <strong>{formatInr(payableTotalPaise)}</strong>
                   </div>
 
                   {data.customersAvailable && (
                     <div style={{ borderTop: '1px solid var(--border)', paddingTop: '8px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
                       <div style={{ fontSize: '0.78rem', fontWeight: 600 }}>Walk-in Customer (optional)</div>
                       {selectedCustomer ? (
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: 'var(--accent-soft)', padding: '6px 10px', borderRadius: '8px', fontSize: '0.82rem' }}>
-                          <span>
-                            <strong>{selectedCustomer.name}</strong> ({selectedCustomer.phoneDisplay})
-                          </span>
-                          <button
-                            type="button"
-                            className="link-btn"
-                            onClick={() => {
-                              setSelectedCustomer(null);
-                              resetIdempotencyKey();
-                            }}
-                          >
-                            Guest
-                          </button>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: 'var(--accent-soft)', padding: '6px 10px', borderRadius: '8px', fontSize: '0.82rem' }}>
+                            <span>
+                              <strong>{selectedCustomer.name}</strong> ({selectedCustomer.phoneDisplay}) ·{' '}
+                              <strong>{selectedCustomer.loyaltyBalance ?? 0} pts</strong>
+                            </span>
+                            <button
+                              type="button"
+                              className="link-btn"
+                              onClick={() => {
+                                setSelectedCustomer(null);
+                                setRedeemPointsInput('');
+                                resetIdempotencyKey();
+                              }}
+                            >
+                              Guest
+                            </button>
+                          </div>
+                          {data.loyaltySettings.isEnabled && (selectedCustomer.loyaltyBalance ?? 0) >= data.loyaltySettings.minRedeemPoints && (
+                            <div style={{ display: 'flex', gap: '6px', alignItems: 'center', fontSize: '0.78rem' }}>
+                              <label htmlFor="redeem-pts">Redeem pts:</label>
+                              <input
+                                id="redeem-pts"
+                                type="number"
+                                min="0"
+                                max={selectedCustomer.loyaltyBalance ?? 0}
+                                placeholder={`Min ${data.loyaltySettings.minRedeemPoints}`}
+                                value={redeemPointsInput}
+                                onChange={(e) => {
+                                  setRedeemPointsInput(e.target.value);
+                                  resetIdempotencyKey();
+                                }}
+                                style={{ width: 90, padding: '4px 6px', borderRadius: '6px', border: '1px solid var(--border)' }}
+                              />
+                              {loyaltyDiscountPaise > 0 && (
+                                <span style={{ color: 'var(--ok)', fontWeight: 600 }}>
+                                  −{formatInr(loyaltyDiscountPaise)}
+                                </span>
+                              )}
+                            </div>
+                          )}
                         </div>
                       ) : (
                         <>
@@ -841,7 +880,7 @@ export default function SalesClient({ initialData }: { initialData: SalesWorkspa
                         type="number"
                         min="0"
                         step="0.01"
-                        placeholder={String(cartTotalPaise / 100)}
+                        placeholder={String(payableTotalPaise / 100)}
                         value={cashReceivedRupees}
                         onChange={(e) => setCashReceivedRupees(e.target.value)}
                         style={{ padding: '8px 10px', borderRadius: '8px', border: '1px solid var(--border)' }}
@@ -857,7 +896,7 @@ export default function SalesClient({ initialData }: { initialData: SalesWorkspa
                         checked={upiConfirmed}
                         onChange={(e) => setUpiConfirmed(e.target.checked)}
                       />
-                      I confirm UPI payment of {formatInr(cartTotalPaise)} was received
+                      I confirm UPI payment of {formatInr(payableTotalPaise)} was received
                     </label>
                   )}
 
@@ -875,7 +914,7 @@ export default function SalesClient({ initialData }: { initialData: SalesWorkspa
                       cursor: busy ? 'wait' : 'pointer',
                     }}
                   >
-                    {busy ? 'Saving bill…' : `Pay ${formatInr(cartTotalPaise)} & Print`}
+                    {busy ? 'Saving bill…' : `Pay ${formatInr(payableTotalPaise)} & Print`}
                   </button>
                 </div>
               )}

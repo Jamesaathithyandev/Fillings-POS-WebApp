@@ -1,3 +1,4 @@
+import type { CustomerLoyaltySummary } from '../loyalty/types';
 import type { SalesBillView } from '../sales/types';
 
 export interface CustomerProfile {
@@ -7,6 +8,7 @@ export interface CustomerProfile {
   phoneNormalized: string;
   notes: string;
   createdAt: string;
+  loyaltyBalance?: number;
 }
 
 export interface CustomerDirectoryRow extends CustomerProfile {
@@ -27,4 +29,5 @@ export interface CustomerDirectoryPayload {
 export interface CustomerHistoryPayload {
   customer: CustomerDirectoryRow;
   bills: SalesBillView[];
+  loyalty: CustomerLoyaltySummary;
 }

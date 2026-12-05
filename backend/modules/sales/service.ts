@@ -1,6 +1,11 @@
 import { createHash, randomUUID } from 'node:crypto';
 import type { Pool } from 'pg';
 import { checkDatabaseHealth, tableExists } from '../../database';
+import {
+  computePointsEarned,
+  computeRedemptionDiscountPaise,
+  getLoyaltySettings,
+} from '../loyalty/service';
 import { getMenuData } from '../menu/service';
 import type {
   BillStatus,
@@ -41,6 +46,7 @@ function computeRequestHash(input: CheckoutInput, businessDate: string): string 
   const canonical = {
     businessDate,
     customerId: input.customerId ?? null,
+    loyaltyPointsToRedeem: input.loyaltyPointsToRedeem ?? 0,
     paymentTender: input.paymentTender,
     cashReceivedPaise: input.cashReceivedPaise ?? null,
     items: input.items.map((line) => ({
@@ -54,6 +60,7 @@ function computeRequestHash(input: CheckoutInput, businessDate: string): string 
 }
 
 async function loadBillById(pool: Pool, billId: string): Promise<SalesBillView | null> {
+  const hasLoyalty = await tableExists(pool, 'loyalty_ledger');
   const billRes = await pool.query<{
     id: string;
     bill_number: string;
@@ -63,14 +70,21 @@ async function loadBillById(pool: Pool, billId: string): Promise<SalesBillView |
     payment_tender: PaymentTender;
     cash_received_paise: string | null;
     change_paise: string | null;
+    loyalty_points_redeemed?: number;
+    loyalty_discount_paise?: string;
     total_paise: string;
     status: BillStatus;
     paid_at: string;
   }>(
-    `SELECT id, bill_number, to_char(business_date, 'YYYY-MM-DD') AS business_date,
-            channel, customer_id, payment_tender, cash_received_paise, change_paise,
-            total_paise, status, paid_at
-     FROM sales_bills WHERE id = $1`,
+    hasLoyalty
+      ? `SELECT id, bill_number, to_char(business_date, 'YYYY-MM-DD') AS business_date,
+                channel, customer_id, payment_tender, cash_received_paise, change_paise,
+                loyalty_points_redeemed, loyalty_discount_paise, total_paise, status, paid_at
+         FROM sales_bills WHERE id = $1`
+      : `SELECT id, bill_number, to_char(business_date, 'YYYY-MM-DD') AS business_date,
+                channel, customer_id, payment_tender, cash_received_paise, change_paise,
+                total_paise, status, paid_at
+         FROM sales_bills WHERE id = $1`,
     [billId],
   );
   const b = billRes.rows[0];
@@ -144,6 +158,8 @@ async function loadBillById(pool: Pool, billId: string): Promise<SalesBillView |
     paymentTender: b.payment_tender,
     cashReceivedPaise: b.cash_received_paise !== null ? Number(b.cash_received_paise) : null,
     changePaise: b.change_paise !== null ? Number(b.change_paise) : null,
+    loyaltyPointsRedeemed: b.loyalty_points_redeemed ?? 0,
+    loyaltyDiscountPaise: b.loyalty_discount_paise !== undefined ? Number(b.loyalty_discount_paise) : 0,
     totalPaise: Number(b.total_paise),
     status: b.status,
     paidAt: b.paid_at,
@@ -158,6 +174,7 @@ export async function getSalesWorkspace(
 ): Promise<SalesWorkspacePayload> {
   const businessDate = requestedDate || getTodayIstDate();
   const health = await checkDatabaseHealth(pool);
+  const defaultLoyalty = await getLoyaltySettings(null);
   if (!health.connected || !pool) {
     return {
       databaseStatus: 'unavailable',
@@ -165,6 +182,7 @@ export async function getSalesWorkspace(
       businessDate,
       dayStatus: 'open',
       customersAvailable: false,
+      loyaltySettings: defaultLoyalty,
       categories: [],
       addons: [],
       menuItems: [],
@@ -181,6 +199,7 @@ export async function getSalesWorkspace(
       businessDate,
       dayStatus: 'open',
       customersAvailable: false,
+      loyaltySettings: defaultLoyalty,
       categories: [],
       addons: [],
       menuItems: [],
@@ -189,9 +208,10 @@ export async function getSalesWorkspace(
     };
   }
 
-  const [menu, customersAvailable, statusRes, billsRes] = await Promise.all([
+  const [menu, customersAvailable, loyaltySettings, statusRes, billsRes] = await Promise.all([
     getMenuData(pool),
     tableExists(pool, 'customers'),
+    getLoyaltySettings(pool),
     pool.query<{ status: WalkInDayStatus }>(
       `SELECT status FROM sales_daily_status WHERE business_date = $1 AND channel = 'walk_in'`,
       [businessDate],
@@ -214,6 +234,7 @@ export async function getSalesWorkspace(
     businessDate,
     dayStatus: statusRes.rows[0]?.status ?? 'open',
     customersAvailable,
+    loyaltySettings,
     categories: menu.categories.filter((c) => !c.isArchived),
     addons: menu.addons.filter((a) => !a.isArchived),
     menuItems: menu.items.filter((i) => !i.isArchived),
@@ -371,27 +392,69 @@ export async function createPaidBill(
     );
   }
 
-  let cashReceivedPaise: number | null = null;
-  let changePaise: number | null = null;
-  if (input.paymentTender === 'cash') {
-    cashReceivedPaise =
-      typeof input.cashReceivedPaise === 'number' ? input.cashReceivedPaise : computedTotalPaise;
-    if (!Number.isInteger(cashReceivedPaise) || cashReceivedPaise < computedTotalPaise) {
-      throw new SalesError('Cash received cannot be less than the bill total.', 400);
-    }
-    changePaise = cashReceivedPaise - computedTotalPaise;
+  const redeemPoints = input.loyaltyPointsToRedeem ?? 0;
+  if (redeemPoints > 0 && !input.customerId) {
+    throw new SalesError('Link a customer profile to redeem loyalty points.', 400);
   }
+
+  const hasLoyalty = await tableExists(pool, 'loyalty_ledger');
+  const loyaltySettings = hasLoyalty ? await getLoyaltySettings(pool) : null;
 
   const billId = `bill-${randomUUID()}`;
   const dateCompact = businessDate.replace(/-/g, '');
 
   await pool.query('BEGIN');
   try {
+    let loyaltyDiscountPaise = 0;
+    let earnedPoints = 0;
+
     if (input.customerId) {
-      const custRes = await pool.query('SELECT 1 FROM customers WHERE id = $1', [input.customerId]);
+      const custRes = await pool.query('SELECT id FROM customers WHERE id = $1 FOR UPDATE', [
+        input.customerId,
+      ]);
       if (custRes.rowCount === 0) {
         throw new SalesError('Selected customer profile was not found.', 400);
       }
+
+      if (hasLoyalty && loyaltySettings) {
+        const balRes = await pool.query<{ bal: string }>(
+          'SELECT COALESCE(SUM(points_delta), 0)::bigint AS bal FROM loyalty_ledger WHERE customer_id = $1',
+          [input.customerId],
+        );
+        const currentBalance = Number(balRes.rows[0]?.bal ?? 0);
+
+        if (redeemPoints > 0) {
+          const check = computeRedemptionDiscountPaise(
+            redeemPoints,
+            computedTotalPaise,
+            currentBalance,
+            loyaltySettings,
+          );
+          if (!check.valid) {
+            throw new SalesError(check.error || 'Cannot redeem loyalty points.', 409);
+          }
+          loyaltyDiscountPaise = check.discountPaise;
+        }
+      } else if (redeemPoints > 0) {
+        throw new SalesError('Loyalty module is not enabled yet.', 400);
+      }
+    }
+
+    const payableTotalPaise = Math.max(0, computedTotalPaise - loyaltyDiscountPaise);
+
+    let cashReceivedPaise: number | null = null;
+    let changePaise: number | null = null;
+    if (input.paymentTender === 'cash') {
+      cashReceivedPaise =
+        typeof input.cashReceivedPaise === 'number' ? input.cashReceivedPaise : payableTotalPaise;
+      if (!Number.isInteger(cashReceivedPaise) || cashReceivedPaise < payableTotalPaise) {
+        throw new SalesError('Cash received cannot be less than the payable bill total.', 400);
+      }
+      changePaise = cashReceivedPaise - payableTotalPaise;
+    }
+
+    if (input.customerId && hasLoyalty && loyaltySettings) {
+      earnedPoints = computePointsEarned(payableTotalPaise, businessDate, loyaltySettings);
     }
 
     const countRes = await pool.query<{ cnt: string }>(
@@ -402,23 +465,75 @@ export async function createPaidBill(
     const billNumber = `FC-${dateCompact}-${String(seq).padStart(4, '0')}`;
 
     await pool.query(
-      `INSERT INTO sales_bills (
-         id, bill_number, idempotency_key, request_hash, business_date, channel,
-         customer_id, payment_tender, cash_received_paise, change_paise, total_paise, status
-       ) VALUES ($1, $2, $3, $4, $5, 'walk_in', $6, $7, $8, $9, $10, 'paid')`,
-      [
-        billId,
-        billNumber,
-        idempotencyKey,
-        requestHash,
-        businessDate,
-        input.customerId ?? null,
-        input.paymentTender,
-        cashReceivedPaise,
-        changePaise,
-        computedTotalPaise,
-      ],
+      hasLoyalty
+        ? `INSERT INTO sales_bills (
+             id, bill_number, idempotency_key, request_hash, business_date, channel,
+             customer_id, payment_tender, cash_received_paise, change_paise,
+             loyalty_points_redeemed, loyalty_discount_paise, total_paise, status
+           ) VALUES ($1, $2, $3, $4, $5, 'walk_in', $6, $7, $8, $9, $10, $11, $12, 'paid')`
+        : `INSERT INTO sales_bills (
+             id, bill_number, idempotency_key, request_hash, business_date, channel,
+             customer_id, payment_tender, cash_received_paise, change_paise, total_paise, status
+           ) VALUES ($1, $2, $3, $4, $5, 'walk_in', $6, $7, $8, $9, $10, 'paid')`,
+      hasLoyalty
+        ? [
+            billId,
+            billNumber,
+            idempotencyKey,
+            requestHash,
+            businessDate,
+            input.customerId ?? null,
+            input.paymentTender,
+            cashReceivedPaise,
+            changePaise,
+            redeemPoints,
+            loyaltyDiscountPaise,
+            payableTotalPaise,
+          ]
+        : [
+            billId,
+            billNumber,
+            idempotencyKey,
+            requestHash,
+            businessDate,
+            input.customerId ?? null,
+            input.paymentTender,
+            cashReceivedPaise,
+            changePaise,
+            payableTotalPaise,
+          ],
     );
+
+    if (input.customerId && hasLoyalty) {
+      if (redeemPoints > 0) {
+        await pool.query(
+          `INSERT INTO loyalty_ledger (id, customer_id, bill_id, entry_type, points_delta, paise_value, note)
+           VALUES ($1, $2, $3, 'redeem', $4, $5, $6)`,
+          [
+            `loy-${randomUUID()}`,
+            input.customerId,
+            billId,
+            -redeemPoints,
+            loyaltyDiscountPaise,
+            `Redeemed on ${billNumber}`,
+          ],
+        );
+      }
+      if (earnedPoints > 0) {
+        await pool.query(
+          `INSERT INTO loyalty_ledger (id, customer_id, bill_id, entry_type, points_delta, paise_value, note)
+           VALUES ($1, $2, $3, 'earn', $4, $5, $6)`,
+          [
+            `loy-${randomUUID()}`,
+            input.customerId,
+            billId,
+            earnedPoints,
+            payableTotalPaise,
+            `Earned on ${billNumber}`,
+          ],
+        );
+      }
+    }
 
     for (const line of preparedLines) {
       await pool.query(
@@ -479,10 +594,18 @@ export async function refundPaidBill(
     throw new SalesError('Confirm that you sent the UPI refund manually before recording.', 400);
   }
 
+  const hasLoyalty = await tableExists(pool, 'loyalty_ledger');
+
   await pool.query('BEGIN');
   try {
-    const billRes = await pool.query<{ id: string; total_paise: string; status: BillStatus }>(
-      'SELECT id, total_paise, status FROM sales_bills WHERE id = $1 FOR UPDATE',
+    const billRes = await pool.query<{
+      id: string;
+      bill_number: string;
+      customer_id: string | null;
+      total_paise: string;
+      status: BillStatus;
+    }>(
+      'SELECT id, bill_number, customer_id, total_paise, status FROM sales_bills WHERE id = $1 FOR UPDATE',
       [billId],
     );
     const bill = billRes.rows[0];
@@ -507,6 +630,50 @@ export async function refundPaidBill(
     );
 
     await pool.query(`UPDATE sales_bills SET status = 'refunded' WHERE id = $1`, [billId]);
+
+    if (hasLoyalty && bill.customer_id) {
+      const loyRes = await pool.query<{
+        entry_type: 'earn' | 'redeem';
+        points_delta: number;
+        paise_value: string;
+      }>(
+        `SELECT entry_type, points_delta, paise_value FROM loyalty_ledger
+         WHERE bill_id = $1 AND entry_type IN ('earn', 'redeem')`,
+        [billId],
+      );
+      for (const row of loyRes.rows) {
+        if (row.entry_type === 'earn' && row.points_delta > 0) {
+          await pool.query(
+            `INSERT INTO loyalty_ledger (id, customer_id, bill_id, entry_type, points_delta, paise_value, note)
+             VALUES ($1, $2, $3, 'refund_reverse_earn', $4, $5, $6)
+             ON CONFLICT (bill_id, entry_type) DO NOTHING`,
+            [
+              `loy-${randomUUID()}`,
+              bill.customer_id,
+              billId,
+              -row.points_delta,
+              Number(row.paise_value),
+              `Reversed earned points on refund of ${bill.bill_number}`,
+            ],
+          );
+        } else if (row.entry_type === 'redeem' && row.points_delta < 0) {
+          await pool.query(
+            `INSERT INTO loyalty_ledger (id, customer_id, bill_id, entry_type, points_delta, paise_value, note)
+             VALUES ($1, $2, $3, 'refund_restore_redeem', $4, $5, $6)
+             ON CONFLICT (bill_id, entry_type) DO NOTHING`,
+            [
+              `loy-${randomUUID()}`,
+              bill.customer_id,
+              billId,
+              Math.abs(row.points_delta),
+              Number(row.paise_value),
+              `Restored redeemed points on refund of ${bill.bill_number}`,
+            ],
+          );
+        }
+      }
+    }
+
     await pool.query('COMMIT');
   } catch (err) {
     await pool.query('ROLLBACK').catch(() => undefined);

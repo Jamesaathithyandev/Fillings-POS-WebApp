@@ -7,6 +7,8 @@ import {
 } from '../../database';
 import { getPreviewDashboard } from './preview';
 import { resolveDeliveryCellStatus } from '../delivery/service';
+import { getGrowthWorkspace } from '../growth/service';
+import { getReportsData } from '../reports/service';
 import type {
   AttentionItem,
   ChannelCoverageRow,
@@ -748,6 +750,67 @@ export async function getDashboardData(
     }
   }
 
+  const [reportsLive, growthLive] = await Promise.all([
+    hasExpenses || hasSales || hasDelivery
+      ? getReportsData(pool, { fromDate: monthStart, toDate: businessDate, channel: 'all' })
+      : Promise.resolve(null),
+    hasGrowth ? getGrowthWorkspace(pool, businessDate.slice(0, 7)) : Promise.resolve(null),
+  ]);
+
+  const monthlyPerformanceData: DashboardPayload['monthlyPerformance'] =
+    reportsLive &&
+    (reportsLive.profitEstimate.totalRevenuePaise > 0 ||
+      reportsLive.profitEstimate.cogsPaise > 0 ||
+      reportsLive.profitEstimate.adSpendPaise > 0 ||
+      reportsLive.profitEstimate.otherOperatingExpensesPaise > 0)
+      ? {
+          status: 'available',
+          isEstimated: true,
+          lastCompleteExpensePeriod: reportsLive.profitEstimate.month,
+          revenuePaise: reportsLive.profitEstimate.totalRevenuePaise,
+          cogsPaise: reportsLive.profitEstimate.cogsPaise,
+          platformFeesPaise: null,
+          adSpendPaise: reportsLive.profitEstimate.adSpendPaise,
+          overheadPaise: reportsLive.profitEstimate.otherOperatingExpensesPaise,
+          operatingProfitPaise: reportsLive.profitEstimate.estimatedOperatingProfitPaise,
+          operatingMarginPct: reportsLive.profitEstimate.operatingMarginPct,
+          momDrivers: [
+            `COGS basis: ${reportsLive.profitEstimate.cogsBasis}`,
+            `Missing: ${reportsLive.profitEstimate.missing.join('; ')}`,
+          ],
+          note: `Estimated monthly operating profit (${reportsLive.profitEstimate.month}). ${reportsLive.profitEstimate.cogsBasis}. Missing: ${reportsLive.profitEstimate.missing.join(', ')}.`,
+        }
+      : emptyMonthly(
+          'Requires confirmed sales, delivery reports, or posted expenses (expenses/) and recipe costs (inventory/).',
+        );
+
+  const growthData: DashboardPayload['growth'] =
+    growthLive && growthLive.migrationApplied && growthLive.campaigns.length > 0
+      ? {
+          status: 'available',
+          note: growthLive.note || 'Ad spend comes from Expenses (category: ad_spend).',
+          totalBudgetPaise: growthLive.totalPlannedBudgetPaise,
+          totalSpendPaise: growthLive.actualAdSpendPaise,
+          platforms: growthLive.campaigns.map((c) => ({
+            platform: `${c.platform}: ${c.campaignName}`,
+            budgetPaise: c.plannedBudgetPaise,
+            spendPaise: 0,
+            attributedOrders: c.manualAttributedOrders ?? 0,
+            attributionSource: c.isVerified
+              ? c.attributionSource
+              : `${c.attributionSource || 'Manual'} (Unverified)`,
+            breakEvenStatus:
+              c.manualAttributedOrders === null ? 'Attribution unavailable' : 'Manual entry',
+          })),
+        }
+      : {
+          status: 'unavailable',
+          note: 'Requires campaign budgets (growth/) and ad spend rows in expenses/.',
+          totalBudgetPaise: null,
+          totalSpendPaise: null,
+          platforms: [],
+        };
+
   return {
     mode: 'live',
     businessDate,
@@ -823,16 +886,8 @@ export async function getDashboardData(
             pairs: itemPairs,
           },
     walkIns: walkInsData,
-    monthlyPerformance: emptyMonthly(
-      'Requires confirmed sales, delivery settlements, posted expenses (expenses/), and recipe costs (inventory/).',
-    ),
-    growth: {
-      status: 'unavailable',
-      note: 'Requires campaign budgets (growth/) and matched ad expenses (expenses/).',
-      totalBudgetPaise: null,
-      totalSpendPaise: null,
-      platforms: [],
-    },
+    monthlyPerformance: monthlyPerformanceData,
+    growth: growthData,
     attention: {
       count: attentionItems.length,
       items: attentionItems,
