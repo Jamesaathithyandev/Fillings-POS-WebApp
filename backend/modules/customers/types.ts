@@ -6,9 +6,11 @@ export interface CustomerProfile {
   name: string;
   phoneDisplay: string;
   phoneNormalized: string;
+  address?: string;
   notes: string;
   createdAt: string;
   loyaltyBalance?: number;
+  lastVisitDate?: string | null;
 }
 
 export interface CustomerDirectoryRow extends CustomerProfile {

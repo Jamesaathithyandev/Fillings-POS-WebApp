@@ -77,22 +77,24 @@ export async function lookupCustomers(pool: Pool, rawQuery: string): Promise<Cus
     notes: string;
     created_at: string;
     loyalty_balance: string;
+    last_visit_date: string | null;
   }>(
     hasLoyalty
       ? `SELECT c.id, c.name, c.phone_display, c.phone_normalized, c.notes, c.created_at,
-                COALESCE(SUM(l.points_delta), 0)::bigint AS loyalty_balance
+                COALESCE((SELECT SUM(l.points_delta) FROM loyalty_ledger l WHERE l.customer_id = c.id), 0)::bigint AS loyalty_balance,
+                to_char((SELECT MAX(b.business_date) FROM sales_bills b WHERE b.customer_id = c.id AND b.status = 'paid'), 'YYYY-MM-DD') AS last_visit_date
          FROM customers c
-         LEFT JOIN loyalty_ledger l ON l.customer_id = c.id
          WHERE LOWER(c.name) LIKE $1
             OR ($2 <> '' AND c.phone_normalized LIKE $3)
-         GROUP BY c.id
-         ORDER BY c.name ASC
+         ORDER BY CASE WHEN c.phone_normalized = $2 THEN 0 ELSE 1 END, c.name ASC
          LIMIT 10`
-      : `SELECT id, name, phone_display, phone_normalized, notes, created_at, 0::bigint AS loyalty_balance
-         FROM customers
-         WHERE LOWER(name) LIKE $1
-            OR ($2 <> '' AND phone_normalized LIKE $3)
-         ORDER BY name ASC
+      : `SELECT c.id, c.name, c.phone_display, c.phone_normalized, c.notes, c.created_at,
+                0::bigint AS loyalty_balance,
+                to_char((SELECT MAX(b.business_date) FROM sales_bills b WHERE b.customer_id = c.id AND b.status = 'paid'), 'YYYY-MM-DD') AS last_visit_date
+         FROM customers c
+         WHERE LOWER(c.name) LIKE $1
+            OR ($2 <> '' AND c.phone_normalized LIKE $3)
+         ORDER BY CASE WHEN c.phone_normalized = $2 THEN 0 ELSE 1 END, c.name ASC
          LIMIT 10`,
     [`%${q.toLowerCase()}%`, phoneDigits, `%${phoneDigits}%`],
   );
@@ -105,6 +107,7 @@ export async function lookupCustomers(pool: Pool, rawQuery: string): Promise<Cus
     notes: r.notes,
     createdAt: r.created_at,
     loyaltyBalance: Number(r.loyalty_balance),
+    lastVisitDate: r.last_visit_date,
   }));
 }
 
@@ -328,6 +331,7 @@ export async function getCustomerHistory(
         sizeLabel: row.size_label,
         addons: Array.isArray(row.addon_snapshot) ? row.addon_snapshot : [],
         comboComponents: Array.isArray(row.combo_snapshot) ? row.combo_snapshot : [],
+        prepNote: '',
         quantity: row.quantity,
         unitPricePaise: Number(row.unit_price_paise),
         lineTotalPaise: Number(row.line_total_paise),
@@ -342,6 +346,14 @@ export async function getCustomerHistory(
     businessDate: b.business_date,
     channel: 'walk_in',
     customerId: b.customer_id,
+    customerName: customer.name,
+    customerPhone: customer.phoneDisplay,
+    orderType: 'dine_in',
+    subtotalPaise: Number(b.total_paise),
+    discountType: 'flat',
+    discountInput: 0,
+    discountPaise: 0,
+    packagingChargePaise: 0,
     paymentTender: b.payment_tender,
     cashReceivedPaise: b.cash_received_paise !== null ? Number(b.cash_received_paise) : null,
     changePaise: b.change_paise !== null ? Number(b.change_paise) : null,

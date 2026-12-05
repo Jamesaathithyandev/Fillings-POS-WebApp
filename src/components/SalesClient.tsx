@@ -1,24 +1,21 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { APP_NAV } from '@/lib/nav';
+import AppShell, { formatInr } from '@/components/AppShell';
 import type { CustomerProfile } from '@/backend/modules/customers/types';
 import type { MenuItemView } from '@/backend/modules/menu/types';
 import type {
+  DiscountType,
+  HeldOrderView,
+  OrderType,
   PaymentTender,
   SalesBillView,
   SalesWorkspacePayload,
   WalkInDayStatus,
 } from '@/backend/modules/sales/types';
 
-function formatInr(paise: number): string {
-  const rupees = paise / 100;
-  return Number.isInteger(rupees)
-    ? `₹${rupees.toLocaleString('en-IN')}`
-    : `₹${rupees.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-}
+type CounterTab = 'new' | 'held' | 'history';
 
 interface CartLine {
   key: string;
@@ -28,51 +25,74 @@ interface CartLine {
   sizeLabel: string | null;
   addonIds: string[];
   addonLabels: string[];
+  prepNote: string;
   quantity: number;
   unitPricePaise: number;
 }
 
-const NAV_MODULES = APP_NAV.map((item) => ({
-  ...item,
-  active: item.href === '/sales',
-}));
+function normalize10Digits(raw: string): string {
+  let digits = raw.replace(/\D/g, '');
+  if (digits.length === 12 && digits.startsWith('91')) digits = digits.slice(2);
+  else if (digits.length === 11 && digits.startsWith('0')) digits = digits.slice(1);
+  return digits;
+}
 
 export default function SalesClient({ initialData }: { initialData: SalesWorkspacePayload }) {
   const router = useRouter();
   const [data, setData] = useState<SalesWorkspacePayload>(initialData);
   const [businessDate, setBusinessDate] = useState(initialData.businessDate);
+  const [activeTab, setActiveTab] = useState<CounterTab>('new');
+  const [mobileCartOpen, setMobileCartOpen] = useState(false);
+
+  // Menu filters (preserved across mobile cart toggle)
   const [search, setSearch] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<string>('all');
 
+  // Current Order state
+  const [activeHeldId, setActiveHeldId] = useState<string | null>(null);
   const [cart, setCart] = useState<CartLine[]>([]);
+  const [orderType, setOrderType] = useState<OrderType>('dine_in');
+  const [packagingRupees, setPackagingRupees] = useState('0');
+  const [discountType, setDiscountType] = useState<DiscountType>('flat');
+  const [discountInputStr, setDiscountInputStr] = useState('');
   const [idempotencyKey, setIdempotencyKey] = useState<string>(() => crypto.randomUUID());
+
+  // Customer draft & lookup state
+  const [linkedCustomer, setLinkedCustomer] = useState<CustomerProfile | null>(null);
+  const [phoneInput, setPhoneInput] = useState('');
+  const [nameInput, setNameInput] = useState('');
+  const [addressInput, setAddressInput] = useState('');
+  const [notesInput, setNotesInput] = useState('');
+  const [nameSuggestions, setNameSuggestions] = useState<CustomerProfile[]>([]);
+  const [phoneConflict, setPhoneConflict] = useState<CustomerProfile | null>(null);
+  const [redeemPointsInput, setRedeemPointsInput] = useState('');
+
+  // Payment state
   const [tender, setTender] = useState<PaymentTender>('cash');
   const [cashReceivedRupees, setCashReceivedRupees] = useState('');
   const [upiConfirmed, setUpiConfirmed] = useState(false);
 
+  // Feedback
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [staleChanges, setStaleChanges] = useState<string[]>([]);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
 
-  // Optional walk-in customer link
-  const [selectedCustomer, setSelectedCustomer] = useState<CustomerProfile | null>(null);
-  const [custQuery, setCustQuery] = useState('');
-  const [custMatches, setCustMatches] = useState<CustomerProfile[]>([]);
-  const [quickName, setQuickName] = useState('');
-  const [duplicateCustomer, setDuplicateCustomer] = useState<CustomerProfile | null>(null);
-  const [redeemPointsInput, setRedeemPointsInput] = useState('');
-
-  // Size / Add-on picker modal
+  // Line Picker / Editor modal (used for both adding & editing existing lines)
   const [pickingItem, setPickingItem] = useState<MenuItemView | null>(null);
+  const [editingLineKey, setEditingLineKey] = useState<string | null>(null);
   const [pickedSizeId, setPickedSizeId] = useState<string | null>(null);
   const [pickedAddonIds, setPickedAddonIds] = useState<string[]>([]);
+  const [pickedQty, setPickedQty] = useState(1);
+  const [pickedPrepNote, setPickedPrepNote] = useState('');
 
-  // Receipt modal
+  // History search
+  const [historyQuery, setHistoryQuery] = useState('');
+  const [historyBills, setHistoryBills] = useState<SalesBillView[]>(initialData.bills);
+
+  // Receipt & Refund modals
   const [receiptBill, setReceiptBill] = useState<SalesBillView | null>(null);
   const receiptDialogRef = useRef<HTMLDialogElement | null>(null);
-
-  // Refund modal
   const [refundTarget, setRefundTarget] = useState<SalesBillView | null>(null);
   const [refundTender, setRefundTender] = useState<PaymentTender>('cash');
   const [refundReason, setRefundReason] = useState('');
@@ -93,6 +113,35 @@ export default function SalesClient({ initialData }: { initialData: SalesWorkspa
     else if (!refundTarget && dlg.open) dlg.close();
   }, [refundTarget]);
 
+  function resetIdempotencyKey() {
+    setIdempotencyKey(crypto.randomUUID());
+  }
+
+  function clearCustomerDraft() {
+    setLinkedCustomer(null);
+    setPhoneInput('');
+    setNameInput('');
+    setAddressInput('');
+    setNotesInput('');
+    setNameSuggestions([]);
+    setPhoneConflict(null);
+    setRedeemPointsInput('');
+    resetIdempotencyKey();
+  }
+
+  function resetOrder() {
+    setActiveHeldId(null);
+    setCart([]);
+    setOrderType('dine_in');
+    setPackagingRupees('0');
+    setDiscountType('flat');
+    setDiscountInputStr('');
+    setCashReceivedRupees('');
+    setUpiConfirmed(false);
+    setStaleChanges([]);
+    clearCustomerDraft();
+  }
+
   async function refreshWorkspace(targetDate = businessDate) {
     const res = await fetch(`/api/sales?date=${encodeURIComponent(targetDate)}`, { cache: 'no-store' });
     if (res.status === 401) {
@@ -102,72 +151,79 @@ export default function SalesClient({ initialData }: { initialData: SalesWorkspa
     if (res.ok) {
       const json = (await res.json()) as SalesWorkspacePayload;
       setData(json);
+      if (!historyQuery.trim()) setHistoryBills(json.bills);
     }
   }
 
-  async function handleLogout() {
-    await fetch('/api/auth/logout', { method: 'POST' });
-    router.replace('/login');
-    router.refresh();
-  }
-
-  function resetIdempotencyKey() {
-    setIdempotencyKey(crypto.randomUUID());
-  }
-
-  async function handleCustomerSearch(q: string) {
-    setCustQuery(q);
-    setDuplicateCustomer(null);
-    if (!data.customersAvailable || q.trim().length < 2) {
-      setCustMatches([]);
-      return;
+  async function searchHistory(q = historyQuery) {
+    const params = new URLSearchParams();
+    if (q.trim()) params.set('q', q.trim());
+    else params.set('date', businessDate);
+    const res = await fetch(`/api/sales/history?${params.toString()}`, { cache: 'no-store' });
+    if (res.ok) {
+      const json = (await res.json()) as { bills: SalesBillView[] };
+      setHistoryBills(json.bills);
     }
-    const res = await fetch(`/api/customers/lookup?q=${encodeURIComponent(q.trim())}`, {
-      cache: 'no-store',
-    });
+  }
+
+  // Phone input: exact 10-digit normalized match autofills returning customer
+  async function handlePhoneChange(raw: string) {
+    setPhoneInput(raw);
+    setPhoneConflict(null);
+    resetIdempotencyKey();
+
+    const norm = normalize10Digits(raw);
+    if (linkedCustomer && linkedCustomer.phoneNormalized !== norm) {
+      setLinkedCustomer(null);
+      setRedeemPointsInput('');
+    }
+    if (!data.customersAvailable || norm.length < 10) return;
+
+    const res = await fetch(`/api/customers/lookup?q=${encodeURIComponent(norm)}`, { cache: 'no-store' });
     if (res.ok) {
       const json = (await res.json()) as { customers: CustomerProfile[] };
-      setCustMatches(json.customers);
+      const exact = json.customers.find((c) => c.phoneNormalized === norm);
+      if (exact) {
+        if (nameInput.trim() && nameInput.trim().toLowerCase() !== exact.name.toLowerCase()) {
+          setPhoneConflict(exact);
+        } else {
+          setLinkedCustomer(exact);
+          setNameInput(exact.name);
+        }
+      }
     }
   }
 
-  async function handleQuickAddCustomer() {
-    if (!quickName.trim() || !custQuery.trim()) return;
-    setBusy(true);
-    setErrorMsg(null);
-    setDuplicateCustomer(null);
-    try {
-      const res = await fetch('/api/customers', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: quickName.trim(), phone: custQuery.trim() }),
-      });
-      const body = (await res.json().catch(() => ({}))) as {
-        customer?: CustomerProfile;
-        error?: string;
-        code?: string;
-        existingCustomer?: CustomerProfile;
-      };
-      if (res.status === 409 && body.code === 'DUPLICATE_PHONE' && body.existingCustomer) {
-        setDuplicateCustomer(body.existingCustomer);
-        return;
-      }
-      if (!res.ok || !body.customer) {
-        throw new Error(body.error || 'Could not create customer.');
-      }
-      setSelectedCustomer(body.customer);
-      setCustQuery('');
-      setQuickName('');
-      setCustMatches([]);
-      resetIdempotencyKey();
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Could not add customer.');
-    } finally {
-      setBusy(false);
+  // Name input: suggests profiles for explicit selection, checks conflict if phone already matched
+  async function handleNameChange(raw: string) {
+    setNameInput(raw);
+    setPhoneConflict(null);
+    resetIdempotencyKey();
+
+    if (linkedCustomer && raw.trim().toLowerCase() !== linkedCustomer.name.toLowerCase()) {
+      setPhoneConflict(linkedCustomer);
+      setLinkedCustomer(null);
+      setRedeemPointsInput('');
+    }
+    if (!data.customersAvailable || raw.trim().length < 2) {
+      setNameSuggestions([]);
+      return;
+    }
+    const res = await fetch(`/api/customers/lookup?q=${encodeURIComponent(raw.trim())}`, { cache: 'no-store' });
+    if (res.ok) {
+      const json = (await res.json()) as { customers: CustomerProfile[] };
+      setNameSuggestions(json.customers);
     }
   }
 
-  function addLineToCart(item: MenuItemView, sizeId: string | null, addonIds: string[]) {
+  function applyLineToCart(
+    item: MenuItemView,
+    sizeId: string | null,
+    addonIds: string[],
+    qty: number,
+    prepNote: string,
+    replaceKey: string | null,
+  ) {
     const size = sizeId ? item.sizes.find((s) => s.id === sizeId && !s.isArchived) : null;
     const basePaise = size ? size.effectiveWalkInPaise : item.walkInPricePaise;
     const chosenAddons = data.addons.filter((a) => addonIds.includes(a.id) && a.isAvailable);
@@ -175,15 +231,19 @@ export default function SalesClient({ initialData }: { initialData: SalesWorkspa
     const unitPricePaise = basePaise + addonsPaise;
 
     const sortedAddons = [...chosenAddons.map((a) => a.id)].sort();
-    const lineKey = `${item.id}::${size?.id ?? 'base'}::${sortedAddons.join(',')}`;
+    const cleanNote = prepNote.trim();
+    const lineKey = `${item.id}::${size?.id ?? 'base'}::${sortedAddons.join(',')}::${cleanNote.toLowerCase()}`;
 
     setCart((prev) => {
-      const existing = prev.find((l) => l.key === lineKey);
+      const filtered = replaceKey ? prev.filter((l) => l.key !== replaceKey) : prev;
+      const existing = filtered.find((l) => l.key === lineKey);
       if (existing) {
-        return prev.map((l) => (l.key === lineKey ? { ...l, quantity: l.quantity + 1 } : l));
+        return filtered.map((l) =>
+          l.key === lineKey ? { ...l, quantity: l.quantity + qty } : l,
+        );
       }
       return [
-        ...prev,
+        ...filtered,
         {
           key: lineKey,
           itemId: item.id,
@@ -192,7 +252,8 @@ export default function SalesClient({ initialData }: { initialData: SalesWorkspa
           sizeLabel: size?.label ?? null,
           addonIds: sortedAddons,
           addonLabels: chosenAddons.map((a) => a.name),
-          quantity: 1,
+          prepNote: cleanNote,
+          quantity: qty,
           unitPricePaise,
         },
       ];
@@ -209,12 +270,26 @@ export default function SalesClient({ initialData }: { initialData: SalesWorkspa
       (a) => item.addonIds.includes(a.id) && a.isAvailable && !a.isArchived,
     );
     if (activeSizes.length === 0 && availableAddons.length === 0) {
-      addLineToCart(item, null, []);
+      applyLineToCart(item, null, [], 1, '', null);
       return;
     }
+    setEditingLineKey(null);
     setPickingItem(item);
     setPickedSizeId(activeSizes[0]?.id ?? null);
     setPickedAddonIds([]);
+    setPickedQty(1);
+    setPickedPrepNote('');
+  }
+
+  function openLineEditor(line: CartLine) {
+    const item = data.menuItems.find((i) => i.id === line.itemId);
+    if (!item) return;
+    setEditingLineKey(line.key);
+    setPickingItem(item);
+    setPickedSizeId(line.sizeId);
+    setPickedAddonIds(line.addonIds);
+    setPickedQty(line.quantity);
+    setPickedPrepNote(line.prepNote);
   }
 
   function updateCartQty(lineKey: string, delta: number) {
@@ -227,17 +302,28 @@ export default function SalesClient({ initialData }: { initialData: SalesWorkspa
     resetIdempotencyKey();
   }
 
-  const cartTotalPaise = cart.reduce((sum, l) => sum + l.unitPricePaise * l.quantity, 0);
+  // Calculations (matching server order of operations)
+  const itemSubtotalPaise = cart.reduce((sum, l) => sum + l.unitPricePaise * l.quantity, 0);
+  const rawDiscInput = Number(discountInputStr) || 0;
+  const discountPaise =
+    discountType === 'percent'
+      ? Math.min(itemSubtotalPaise, Math.round((itemSubtotalPaise * Math.min(100, Math.max(0, rawDiscInput))) / 100))
+      : Math.min(itemSubtotalPaise, Math.round(Math.max(0, rawDiscInput) * 100));
+  const packagingChargePaise =
+    orderType === 'takeaway' ? Math.max(0, Math.round((Number(packagingRupees) || 0) * 100)) : 0;
+  const beforeLoyaltyPaise = Math.max(0, itemSubtotalPaise - discountPaise + packagingChargePaise);
+
   const redeemPoints =
-    selectedCustomer && data.loyaltySettings.isEnabled && redeemPointsInput.trim() !== ''
+    linkedCustomer && data.loyaltySettings.isEnabled && redeemPointsInput.trim() !== ''
       ? Math.max(0, Math.floor(Number(redeemPointsInput) || 0))
       : 0;
   const loyaltyDiscountPaise =
     redeemPoints >= data.loyaltySettings.minRedeemPoints &&
-    redeemPoints <= (selectedCustomer?.loyaltyBalance ?? 0)
-      ? Math.min(redeemPoints * data.loyaltySettings.redeemPaisePerPoint, cartTotalPaise)
+    redeemPoints <= (linkedCustomer?.loyaltyBalance ?? 0)
+      ? Math.min(redeemPoints * data.loyaltySettings.redeemPaisePerPoint, beforeLoyaltyPaise)
       : 0;
-  const payableTotalPaise = Math.max(0, cartTotalPaise - loyaltyDiscountPaise);
+  const payableTotalPaise = Math.max(0, beforeLoyaltyPaise - loyaltyDiscountPaise);
+
   const cashReceivedPaise =
     cashReceivedRupees.trim() === ''
       ? payableTotalPaise
@@ -247,7 +333,7 @@ export default function SalesClient({ initialData }: { initialData: SalesWorkspa
       ? Math.max(0, cashReceivedPaise - payableTotalPaise)
       : 0;
 
-  async function handlePay() {
+  async function submitCheckout(andPrint: boolean) {
     if (cart.length === 0) return;
     setBusy(true);
     setErrorMsg(null);
@@ -261,7 +347,20 @@ export default function SalesClient({ initialData }: { initialData: SalesWorkspa
         body: JSON.stringify({
           idempotencyKey,
           businessDate,
-          customerId: selectedCustomer?.id ?? null,
+          heldOrderId: activeHeldId,
+          customerId: linkedCustomer?.id ?? null,
+          customerDraft: linkedCustomer
+            ? undefined
+            : {
+                phone: phoneInput,
+                name: nameInput,
+                address: addressInput,
+                notes: notesInput,
+              },
+          orderType,
+          packagingChargePaise,
+          discountType,
+          discountInput: rawDiscInput,
           paymentTender: tender,
           cashReceivedPaise: tender === 'cash' ? cashReceivedPaise : null,
           upiConfirmed: tender === 'upi' ? upiConfirmed : false,
@@ -272,6 +371,7 @@ export default function SalesClient({ initialData }: { initialData: SalesWorkspa
             sizeId: l.sizeId,
             addonIds: l.addonIds,
             quantity: l.quantity,
+            prepNote: l.prepNote,
             expectedUnitPricePaise: l.unitPricePaise,
           })),
         }),
@@ -288,6 +388,7 @@ export default function SalesClient({ initialData }: { initialData: SalesWorkspa
         error?: string;
         code?: string;
         changes?: string[];
+        existingCustomer?: CustomerProfile;
       };
 
       if (!res.ok) {
@@ -295,33 +396,164 @@ export default function SalesClient({ initialData }: { initialData: SalesWorkspa
           setStaleChanges(body.changes);
           await refreshWorkspace();
         }
+        if (body.code === 'CUSTOMER_PHONE_CONFLICT' && body.existingCustomer) {
+          setPhoneConflict(body.existingCustomer);
+        }
         setErrorMsg(body.error || 'Could not complete checkout.');
         return;
       }
 
       if (body.bill) {
-        setCart([]);
-        setSelectedCustomer(null);
-        setRedeemPointsInput('');
-        setCustQuery('');
-        setCustMatches([]);
-        setCashReceivedRupees('');
-        setUpiConfirmed(false);
-        resetIdempotencyKey();
+        resetOrder();
+        setMobileCartOpen(false);
         setStatusMsg(
           body.idempotentReplay
-            ? `Returned existing bill ${body.bill.billNumber} (duplicate prevented).`
+            ? `Returned saved bill ${body.bill.billNumber}.`
             : `Saved bill ${body.bill.billNumber}.`,
         );
         setReceiptBill(body.bill);
         await refreshWorkspace();
+        if (andPrint) {
+          setTimeout(() => window.print(), 120);
+        }
       }
     } catch {
-      // Keep the same idempotencyKey so retrying after connection error does not double-charge
-      setErrorMsg('Connection error while saving bill. Click Pay again to safely retry with the same checkout key.');
+      setErrorMsg('Connection error while saving bill. Press Pay again to retry safely.');
     } finally {
       setBusy(false);
     }
+  }
+
+  async function handleHoldOrder() {
+    if (cart.length === 0) return;
+    setBusy(true);
+    setErrorMsg(null);
+    try {
+      const res = await fetch('/api/sales/held', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          id: activeHeldId ?? undefined,
+          businessDate,
+          orderType,
+          packagingChargePaise,
+          discountType,
+          discountInput: rawDiscInput,
+          customerId: linkedCustomer?.id ?? null,
+          customerDraft: {
+            phone: phoneInput,
+            name: nameInput,
+            address: addressInput,
+            notes: notesInput,
+          },
+          estimatedTotalPaise: payableTotalPaise,
+          items: cart.map((l) => ({
+            itemId: l.itemId,
+            sizeId: l.sizeId,
+            addonIds: l.addonIds,
+            quantity: l.quantity,
+            prepNote: l.prepNote,
+            expectedUnitPricePaise: l.unitPricePaise,
+          })),
+        }),
+      });
+      const body = (await res.json().catch(() => ({}))) as { error?: string; heldOrder?: HeldOrderView };
+      if (!res.ok) throw new Error(body.error || 'Could not hold order.');
+      resetOrder();
+      setMobileCartOpen(false);
+      setStatusMsg(`Held order "${body.heldOrder?.ticketLabel}" (no sales or points recorded).`);
+      await refreshWorkspace();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Hold failed.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleResumeHeld(held: HeldOrderView) {
+    setBusy(true);
+    setErrorMsg(null);
+    setStaleChanges([]);
+    try {
+      const res = await fetch(`/api/sales/held/${held.id}/resume`, { method: 'POST' });
+      const body = (await res.json().catch(() => ({}))) as {
+        heldOrder?: HeldOrderView;
+        staleChanges?: string[];
+        error?: string;
+      };
+      if (!res.ok || !body.heldOrder) throw new Error(body.error || 'Could not resume held order.');
+
+      await refreshWorkspace();
+      const h = body.heldOrder;
+      setActiveHeldId(h.id);
+      setOrderType(h.orderType);
+      setPackagingRupees(h.orderType === 'takeaway' ? String(h.packagingChargePaise / 100) : '0');
+      setDiscountType(h.discountType);
+      setDiscountInputStr(h.discountInput > 0 ? String(h.discountInput) : '');
+      setPhoneInput(h.customerDraft?.phone ?? '');
+      setNameInput(h.customerDraft?.name ?? '');
+      setAddressInput(h.customerDraft?.address ?? '');
+      setNotesInput(h.customerDraft?.notes ?? '');
+      setLinkedCustomer(null);
+
+      if (h.customerId) {
+        const lookupRes = await fetch(
+          `/api/customers/lookup?q=${encodeURIComponent(h.customerDraft?.phone || h.customerDraft?.name || '')}`,
+          { cache: 'no-store' },
+        );
+        if (lookupRes.ok) {
+          const lj = (await lookupRes.json()) as { customers: CustomerProfile[] };
+          const found = lj.customers.find((c) => c.id === h.customerId);
+          if (found) {
+            setLinkedCustomer(found);
+            setPhoneInput(found.phoneDisplay);
+            setNameInput(found.name);
+          }
+        }
+      }
+
+      // Rebuild cart lines from current Menu prices
+      const rebuilt: CartLine[] = [];
+      for (const line of h.items) {
+        const item = data.menuItems.find((i) => i.id === line.itemId);
+        if (!item || !item.isEffectivelyAvailable) continue;
+        const size = line.sizeId ? item.sizes.find((s) => s.id === line.sizeId && !s.isArchived) : null;
+        const basePaise = size ? size.effectiveWalkInPaise : item.walkInPricePaise;
+        const chosenAddons = data.addons.filter((a) => (line.addonIds ?? []).includes(a.id) && a.isAvailable);
+        const unitPricePaise = basePaise + chosenAddons.reduce((s, a) => s + a.pricePaise, 0);
+        const sortedAddons = [...chosenAddons.map((a) => a.id)].sort();
+        const cleanNote = (line.prepNote ?? '').trim();
+        rebuilt.push({
+          key: `${item.id}::${size?.id ?? 'base'}::${sortedAddons.join(',')}::${cleanNote.toLowerCase()}`,
+          itemId: item.id,
+          itemName: item.name,
+          sizeId: size?.id ?? null,
+          sizeLabel: size?.label ?? null,
+          addonIds: sortedAddons,
+          addonLabels: chosenAddons.map((a) => a.name),
+          prepNote: cleanNote,
+          quantity: line.quantity,
+          unitPricePaise,
+        });
+      }
+      setCart(rebuilt);
+      if (body.staleChanges && body.staleChanges.length > 0) {
+        setStaleChanges(body.staleChanges);
+      }
+      resetIdempotencyKey();
+      setActiveTab('new');
+      setStatusMsg(`Resumed "${h.ticketLabel}".`);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Resume failed.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleDiscardHeld(heldId: string) {
+    await fetch(`/api/sales/held/${heldId}`, { method: 'DELETE' });
+    if (activeHeldId === heldId) resetOrder();
+    await refreshWorkspace();
   }
 
   async function handleDayStatus(nextStatus: WalkInDayStatus) {
@@ -335,7 +567,7 @@ export default function SalesClient({ initialData }: { initialData: SalesWorkspa
       });
       const body = (await res.json().catch(() => ({}))) as { error?: string };
       if (!res.ok) throw new Error(body.error || 'Could not update day status.');
-      setStatusMsg(`Day status updated to ${nextStatus.replace('_', ' ')}.`);
+      setStatusMsg(`Counter status: ${nextStatus.replace('_', ' ')}.`);
       await refreshWorkspace();
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Day status update failed.');
@@ -358,13 +590,14 @@ export default function SalesClient({ initialData }: { initialData: SalesWorkspa
           upiConfirmed: refundTender === 'upi' ? refundUpiConfirmed : false,
         }),
       });
-      const body = (await res.json().catch(() => ({}))) as { error?: string; bill?: SalesBillView };
+      const body = (await res.json().catch(() => ({}))) as { error?: string };
       if (!res.ok) throw new Error(body.error || 'Refund failed.');
       setStatusMsg(`Full refund recorded for ${refundTarget.billNumber}.`);
       setRefundTarget(null);
       setRefundReason('');
       setRefundUpiConfirmed(false);
       await refreshWorkspace();
+      await searchHistory();
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Refund failed.');
     } finally {
@@ -380,165 +613,138 @@ export default function SalesClient({ initialData }: { initialData: SalesWorkspa
     return true;
   });
 
+  const totalItemCount = cart.reduce((s, l) => s + l.quantity, 0);
+
   return (
-    <div className="app-shell">
-      <aside className="left-rail" aria-label="Workspace navigation">
-        <div className="brand-mark">
-          <div className="brand-dot" aria-hidden="true">F</div>
-          <div>
-            <div className="brand-title">Fillings Cafe</div>
-            <div className="brand-sub">Owner POS · INR</div>
-          </div>
-        </div>
-        <ul className="nav-list">
-          {NAV_MODULES.map((item) => (
-            <li key={item.name} className={`nav-item${item.active ? ' active' : ''}`}>
-              {item.href ? (
-                <Link href={item.href} style={{ color: 'inherit', textDecoration: 'none', flex: 1 }}>
-                  {item.name}
-                </Link>
-              ) : (
-                <span>{item.name}</span>
-              )}
-              {!item.active && <span className="nav-tag">{item.state}</span>}
-            </li>
-          ))}
-        </ul>
-      </aside>
-
-      <div className="main-column">
-        <header className="topbar">
-          <div className="topbar-title">
-            <h1>Counter Billing</h1>
-            <p>
-              Business date: <strong>{businessDate}</strong> · Walk-in status:{' '}
-              <strong>{data.dayStatus.replace('_', ' ')}</strong>
-            </p>
-          </div>
-
-          <div className="topbar-controls">
-            <div className="control-group">
-              <label htmlFor="sales-date">Date</label>
-              <input
-                id="sales-date"
-                type="date"
-                value={businessDate}
-                onChange={(e) => {
-                  setBusinessDate(e.target.value);
-                  refreshWorkspace(e.target.value);
-                }}
-              />
-            </div>
-
-            <div className="control-group">
-              <label htmlFor="sales-search">Search</label>
-              <input
-                id="sales-search"
-                type="search"
-                placeholder="Find item…"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-              />
-            </div>
-
-            <button type="button" className="link-btn" disabled={busy} onClick={() => handleDayStatus('open')}>
-              Open Day
-            </button>
-            <button type="button" className="link-btn" disabled={busy} onClick={() => handleDayStatus('closed')}>
-              Close Day
+    <AppShell
+      activePath="/sales"
+      title="Counter Billing"
+      subtitle={`${businessDate} · ${data.heldOrders.length} held order(s) · Day ${data.dayStatus.replace('_', ' ')}`}
+      controls={
+        <>
+          <div className="mode-toggle" role="tablist" aria-label="Counter views">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'new'}
+              className={`mode-btn${activeTab === 'new' ? ' active' : ''}`}
+              onClick={() => setActiveTab('new')}
+            >
+              New Order
             </button>
             <button
               type="button"
-              className="link-btn"
-              disabled={busy}
-              onClick={() => handleDayStatus('confirmed_zero')}
+              role="tab"
+              aria-selected={activeTab === 'held'}
+              className={`mode-btn${activeTab === 'held' ? ' active' : ''}`}
+              onClick={() => setActiveTab('held')}
             >
-              Confirmed ₹0
+              Held Orders ({data.heldOrders.length})
             </button>
-
-            <button type="button" className="link-btn" onClick={handleLogout}>
-              Sign out
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'history'}
+              className={`mode-btn${activeTab === 'history' ? ' active' : ''}`}
+              onClick={() => {
+                setActiveTab('history');
+                searchHistory();
+              }}
+            >
+              Bill History
             </button>
           </div>
-        </header>
+          <div className="control-group">
+            <label htmlFor="sales-date">Date</label>
+            <input
+              id="sales-date"
+              type="date"
+              value={businessDate}
+              onChange={(e) => {
+                setBusinessDate(e.target.value);
+                refreshWorkspace(e.target.value);
+              }}
+            />
+          </div>
+          <button type="button" className="link-btn" disabled={busy} onClick={() => handleDayStatus('closed')}>
+            Close Day
+          </button>
+          <button type="button" className="link-btn" disabled={busy} onClick={() => handleDayStatus('confirmed_zero')}>
+            Confirmed ₹0
+          </button>
+        </>
+      }
+    >
+      {data.note && <div className="empty-box">{data.note}</div>}
+      {errorMsg && (
+        <div role="alert" className="empty-box" style={{ background: 'var(--danger-bg)', color: 'var(--danger)' }}>
+          <div>{errorMsg}</div>
+          {staleChanges.length > 0 && (
+            <ul style={{ margin: '6px 0 0 18px', padding: 0 }}>
+              {staleChanges.map((c, i) => <li key={i}>{c}</li>)}
+            </ul>
+          )}
+        </div>
+      )}
+      {!errorMsg && staleChanges.length > 0 && (
+        <div role="status" className="empty-box" style={{ background: 'var(--warn-bg)', color: 'var(--warn)' }}>
+          <strong>Review changes in resumed order:</strong>
+          <ul style={{ margin: '6px 0 0 18px', padding: 0 }}>
+            {staleChanges.map((c, i) => <li key={i}>{c}</li>)}
+          </ul>
+        </div>
+      )}
+      {statusMsg && (
+        <div role="status" className="empty-box" style={{ background: 'var(--ok-bg)', color: 'var(--ok)' }}>
+          {statusMsg}
+        </div>
+      )}
 
-        <main className="workspace-grid">
-          <div className="primary-stack">
-            {data.note && <div className="empty-box">{data.note}</div>}
-            {errorMsg && (
-              <div
-                role="alert"
-                style={{
-                  background: 'var(--danger-bg)',
-                  color: 'var(--danger)',
-                  padding: '10px 14px',
-                  borderRadius: '10px',
-                  fontSize: '0.84rem',
-                }}
-              >
-                <div>{errorMsg}</div>
-                {staleChanges.length > 0 && (
-                  <ul style={{ margin: '6px 0 0 18px', padding: 0 }}>
-                    {staleChanges.map((c, i) => (
-                      <li key={i}>{c}</li>
-                    ))}
-                  </ul>
-                )}
+      {activeTab === 'new' && (
+        <div className="workspace-grid" style={{ padding: 0 }}>
+          {/* Left: Menu */}
+          <div className={`primary-stack${mobileCartOpen ? ' counter-hide-mobile' : ''}`}>
+            <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
+              <div className="control-group" style={{ flex: 1, minWidth: 200 }}>
+                <label htmlFor="sales-search">Search</label>
+                <input
+                  id="sales-search"
+                  type="search"
+                  placeholder="Search menu…"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  style={{ width: '100%' }}
+                />
               </div>
-            )}
-            {statusMsg && (
-              <div
-                role="status"
-                style={{
-                  background: 'var(--ok-bg)',
-                  color: 'var(--ok)',
-                  padding: '10px 14px',
-                  borderRadius: '10px',
-                  fontSize: '0.84rem',
-                }}
-              >
-                {statusMsg}
-              </div>
-            )}
-
-            {/* Category tabs */}
-            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-              <button
-                type="button"
-                className="link-btn"
-                style={
-                  categoryFilter === 'all'
-                    ? { background: 'var(--accent-soft)', color: 'var(--accent-deep)', borderColor: 'var(--accent)' }
-                    : undefined
-                }
-                onClick={() => setCategoryFilter('all')}
-              >
-                All Items
-              </button>
-              {data.categories.map((cat) => (
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                 <button
-                  key={cat.id}
                   type="button"
                   className="link-btn"
-                  style={
-                    categoryFilter === cat.id
-                      ? { background: 'var(--accent-soft)', color: 'var(--accent-deep)', borderColor: 'var(--accent)' }
-                      : undefined
-                  }
-                  onClick={() => setCategoryFilter(cat.id)}
+                  style={categoryFilter === 'all' ? { background: 'var(--accent-soft)', color: 'var(--accent-deep)', borderColor: 'var(--accent)' } : undefined}
+                  onClick={() => setCategoryFilter('all')}
                 >
-                  {cat.name}
+                  All
                 </button>
-              ))}
+                {data.categories.map((cat) => (
+                  <button
+                    key={cat.id}
+                    type="button"
+                    className="link-btn"
+                    style={categoryFilter === cat.id ? { background: 'var(--accent-soft)', color: 'var(--accent-deep)', borderColor: 'var(--accent)' } : undefined}
+                    onClick={() => setCategoryFilter(cat.id)}
+                  >
+                    {cat.name}
+                  </button>
+                ))}
+              </div>
             </div>
 
-            {/* Menu Grid */}
             {filteredMenu.length === 0 ? (
-              <div className="empty-box">No active menu items match this filter.</div>
+              <div className="empty-box">No menu items match this filter.</div>
             ) : (
               <section
                 aria-label="Counter menu"
-                style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(190px, 1fr))', gap: '12px' }}
+                style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(175px, 1fr))', gap: '10px' }}
               >
                 {filteredMenu.map((item) => (
                   <button
@@ -555,34 +761,23 @@ export default function SalesClient({ initialData }: { initialData: SalesWorkspa
                       opacity: item.isEffectivelyAvailable ? 1 : 0.6,
                     }}
                   >
-                    <div
-                      style={{
-                        height: '92px',
-                        background: 'var(--surface-muted)',
-                        borderBottom: '1px solid var(--border)',
-                        display: 'grid',
-                        placeItems: 'center',
-                        overflow: 'hidden',
-                      }}
-                    >
-                      {item.photoStorageId ? (
-                        <img
-                          src={`/api/menu/photos/${item.photoStorageId}`}
-                          alt={item.name}
-                          style={{ width: '100%', height: '100%', objectFit: 'cover' }}
-                        />
-                      ) : (
-                        <span style={{ fontSize: '0.75rem', color: 'var(--ink-muted)' }}>{item.categoryName}</span>
-                      )}
-                    </div>
-                    <div style={{ padding: '10px 12px' }}>
+                    {item.photoStorageId ? (
+                      <div style={{ height: 84, background: 'var(--surface-muted)', borderBottom: '1px solid var(--border)', overflow: 'hidden' }}>
+                        <img src={`/api/menu/photos/${item.photoStorageId}`} alt={item.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                      </div>
+                    ) : (
+                      <div style={{ padding: '6px 10px 0', fontSize: '0.7rem', color: 'var(--ink-muted)' }}>
+                        {item.categoryName}
+                      </div>
+                    )}
+                    <div style={{ padding: '8px 10px 10px' }}>
                       <div style={{ fontWeight: 700, fontSize: '0.88rem' }}>{item.name}</div>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 4 }}>
-                        <span style={{ fontWeight: 700, color: 'var(--accent-deep)', fontSize: '0.88rem' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 6 }}>
+                        <span style={{ fontWeight: 700, color: 'var(--accent-deep)', fontSize: '0.9rem' }}>
                           {formatInr(item.walkInPricePaise)}
                         </span>
                         <span className={`status-pill ${item.isEffectivelyAvailable ? 'pill-ok' : 'pill-danger'}`}>
-                          {item.isEffectivelyAvailable ? 'Add' : 'Sold Out'}
+                          {item.isEffectivelyAvailable ? 'Add' : item.unavailableReason || 'Sold Out'}
                         </span>
                       </div>
                     </div>
@@ -590,370 +785,470 @@ export default function SalesClient({ initialData }: { initialData: SalesWorkspa
                 ))}
               </section>
             )}
-
-            {/* Today's Saved Bills */}
-            <section className="panel" aria-label="Saved bills for selected date">
-              <div className="panel-header">
-                <div>
-                  <h2 className="panel-title">Bills on {businessDate}</h2>
-                  <p className="panel-sub">Reprint saved receipts or issue a confirmed full refund</p>
-                </div>
-              </div>
-
-              {data.bills.length === 0 ? (
-                <div className="empty-box">No walk-in bills recorded on this date yet.</div>
-              ) : (
-                <div className="table-wrapper" tabIndex={0} role="region" aria-label="Saved bills">
-                  <table className="data-table">
-                    <thead>
-                      <tr>
-                        <th>Bill #</th>
-                        <th>Tender</th>
-                        <th>Status</th>
-                        <th className="num">Total</th>
-                        <th>Actions</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {data.bills.map((bill) => (
-                        <tr key={bill.id}>
-                          <td>{bill.billNumber}</td>
-                          <td style={{ textTransform: 'uppercase' }}>{bill.paymentTender}</td>
-                          <td>
-                            <span
-                              className={`status-pill ${bill.status === 'paid' ? 'pill-ok' : 'pill-warn'}`}
-                            >
-                              {bill.status === 'paid' ? 'Paid' : 'Refunded'}
-                            </span>
-                          </td>
-                          <td className="num">{formatInr(bill.totalPaise)}</td>
-                          <td style={{ display: 'flex', gap: '6px' }}>
-                            <button type="button" className="link-btn" onClick={() => setReceiptBill(bill)}>
-                              Reprint
-                            </button>
-                            {bill.status === 'paid' && (
-                              <button
-                                type="button"
-                                className="link-btn"
-                                onClick={() => {
-                                  setRefundTarget(bill);
-                                  setRefundTender(bill.paymentTender);
-                                  setRefundReason('');
-                                  setRefundUpiConfirmed(false);
-                                }}
-                              >
-                                Refund
-                              </button>
-                            )}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </section>
           </div>
 
-          {/* Right Checkout Cart */}
-          <aside className="context-rail" aria-label="Current bill checkout">
-            <section className="panel">
-              <div className="panel-header">
+          {/* Right: Persistent Current Order */}
+          <aside className={`context-rail${!mobileCartOpen ? ' counter-hide-mobile' : ''}`} aria-label="Current order">
+            <section className="panel" style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+              <div className="panel-header" style={{ marginBottom: 0 }}>
                 <div>
-                  <h2 className="panel-title">Current Bill</h2>
+                  <h2 className="panel-title">Current Order</h2>
                   <p className="panel-sub">
-                    Guest Checkout (default) ·{' '}
-                    {data.customersAvailable ? 'Customer lookup ready' : 'Customer lookup queued'}
+                    {activeHeldId ? 'Resumed held ticket' : `${totalItemCount} item(s)`}
                   </p>
                 </div>
-                {cart.length > 0 && (
-                  <button
-                    type="button"
-                    className="link-btn"
-                    onClick={() => {
-                      setCart([]);
-                      setStaleChanges([]);
-                      resetIdempotencyKey();
-                    }}
-                  >
-                    Clear
-                  </button>
-                )}
+                <div style={{ display: 'flex', gap: 6 }}>
+                  {mobileCartOpen && (
+                    <button type="button" className="link-btn" onClick={() => setMobileCartOpen(false)}>
+                      Back to Menu
+                    </button>
+                  )}
+                  {(cart.length > 0 || phoneInput || nameInput) && (
+                    <button type="button" className="link-btn" onClick={resetOrder}>
+                      Clear
+                    </button>
+                  )}
+                </div>
               </div>
 
-              {cart.length === 0 ? (
-                <div className="empty-box">Tap any in-stock menu item to add it to the bill.</div>
-              ) : (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                  {cart.map((line) => (
-                    <div
-                      key={line.key}
-                      style={{
-                        borderBottom: '1px solid var(--border)',
-                        paddingBottom: '8px',
-                        display: 'flex',
-                        justifyContent: 'space-between',
-                        gap: '8px',
-                      }}
-                    >
-                      <div style={{ fontSize: '0.84rem' }}>
-                        <strong>{line.itemName}</strong>
-                        {line.sizeLabel && <div style={{ color: 'var(--ink-muted)', fontSize: '0.76rem' }}>Size: {line.sizeLabel}</div>}
-                        {line.addonLabels.length > 0 && (
-                          <div style={{ color: 'var(--ink-muted)', fontSize: '0.76rem' }}>
-                            + {line.addonLabels.join(', ')}
-                          </div>
-                        )}
-                        <div style={{ fontSize: '0.78rem', marginTop: 2 }}>
-                          {formatInr(line.unitPricePaise)} × {line.quantity} ={' '}
-                          <strong>{formatInr(line.unitPricePaise * line.quantity)}</strong>
-                        </div>
-                      </div>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-                        <button type="button" className="link-btn" onClick={() => updateCartQty(line.key, -1)}>
-                          −
-                        </button>
-                        <span style={{ minWidth: 20, textAlign: 'center', fontSize: '0.84rem' }}>{line.quantity}</span>
-                        <button type="button" className="link-btn" onClick={() => updateCartQty(line.key, 1)}>
-                          +
-                        </button>
-                      </div>
-                    </div>
-                  ))}
+              {/* Dine-in / Takeaway */}
+              <div className="mode-toggle" role="group" aria-label="Service type" style={{ width: '100%' }}>
+                <button
+                  type="button"
+                  className={`mode-btn${orderType === 'dine_in' ? ' active' : ''}`}
+                  style={{ flex: 1 }}
+                  onClick={() => {
+                    setOrderType('dine_in');
+                    setPackagingRupees('0');
+                    resetIdempotencyKey();
+                  }}
+                >
+                  Dine-in
+                </button>
+                <button
+                  type="button"
+                  className={`mode-btn${orderType === 'takeaway' ? ' active' : ''}`}
+                  style={{ flex: 1 }}
+                  onClick={() => {
+                    setOrderType('takeaway');
+                    if (packagingRupees === '0' || packagingRupees === '') setPackagingRupees('10');
+                    resetIdempotencyKey();
+                  }}
+                >
+                  Takeaway
+                </button>
+              </div>
 
-                  {loyaltyDiscountPaise > 0 && (
-                    <div className="metric-row" style={{ fontSize: '0.86rem', color: 'var(--ok)' }}>
-                      <span>Loyalty Discount ({redeemPoints} pts)</span>
-                      <strong>−{formatInr(loyaltyDiscountPaise)}</strong>
-                    </div>
-                  )}
-
-                  <div className="metric-row" style={{ fontSize: '1rem' }}>
-                    <strong>Payable Total</strong>
-                    <strong>{formatInr(payableTotalPaise)}</strong>
-                  </div>
-
-                  {data.customersAvailable && (
-                    <div style={{ borderTop: '1px solid var(--border)', paddingTop: '8px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                      <div style={{ fontSize: '0.78rem', fontWeight: 600 }}>Walk-in Customer (optional)</div>
-                      {selectedCustomer ? (
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: 'var(--accent-soft)', padding: '6px 10px', borderRadius: '8px', fontSize: '0.82rem' }}>
-                            <span>
-                              <strong>{selectedCustomer.name}</strong> ({selectedCustomer.phoneDisplay}) ·{' '}
-                              <strong>{selectedCustomer.loyaltyBalance ?? 0} pts</strong>
-                            </span>
-                            <button
-                              type="button"
-                              className="link-btn"
-                              onClick={() => {
-                                setSelectedCustomer(null);
-                                setRedeemPointsInput('');
-                                resetIdempotencyKey();
-                              }}
-                            >
-                              Guest
-                            </button>
-                          </div>
-                          {data.loyaltySettings.isEnabled && (selectedCustomer.loyaltyBalance ?? 0) >= data.loyaltySettings.minRedeemPoints && (
-                            <div style={{ display: 'flex', gap: '6px', alignItems: 'center', fontSize: '0.78rem' }}>
-                              <label htmlFor="redeem-pts">Redeem pts:</label>
-                              <input
-                                id="redeem-pts"
-                                type="number"
-                                min="0"
-                                max={selectedCustomer.loyaltyBalance ?? 0}
-                                placeholder={`Min ${data.loyaltySettings.minRedeemPoints}`}
-                                value={redeemPointsInput}
-                                onChange={(e) => {
-                                  setRedeemPointsInput(e.target.value);
-                                  resetIdempotencyKey();
-                                }}
-                                style={{ width: 90, padding: '4px 6px', borderRadius: '6px', border: '1px solid var(--border)' }}
-                              />
-                              {loyaltyDiscountPaise > 0 && (
-                                <span style={{ color: 'var(--ok)', fontWeight: 600 }}>
-                                  −{formatInr(loyaltyDiscountPaise)}
-                                </span>
-                              )}
-                            </div>
-                          )}
-                        </div>
-                      ) : (
-                        <>
-                          <input
-                            type="search"
-                            placeholder="Phone or name…"
-                            value={custQuery}
-                            onChange={(e) => handleCustomerSearch(e.target.value)}
-                            style={{ padding: '7px 9px', borderRadius: '8px', border: '1px solid var(--border)', fontSize: '0.82rem' }}
-                          />
-                          {custMatches.length > 0 && (
-                            <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                              {custMatches.map((m) => (
-                                <button
-                                  key={m.id}
-                                  type="button"
-                                  className="link-btn"
-                                  style={{ textAlign: 'left' }}
-                                  onClick={() => {
-                                    setSelectedCustomer(m);
-                                    setCustMatches([]);
-                                    setCustQuery('');
-                                    resetIdempotencyKey();
-                                  }}
-                                >
-                                  Link {m.name} ({m.phoneDisplay})
-                                </button>
-                              ))}
-                            </div>
-                          )}
-                          {custQuery.replace(/\D/g, '').length >= 10 && custMatches.length === 0 && (
-                            <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
-                              <input
-                                type="text"
-                                placeholder="New customer name"
-                                value={quickName}
-                                onChange={(e) => setQuickName(e.target.value)}
-                                style={{ flex: 1, minWidth: 120, padding: '6px 8px', borderRadius: '8px', border: '1px solid var(--border)', fontSize: '0.8rem' }}
-                              />
-                              <button
-                                type="button"
-                                className="link-btn"
-                                disabled={busy || !quickName.trim()}
-                                onClick={handleQuickAddCustomer}
-                              >
-                                Add &amp; Link
-                              </button>
-                            </div>
-                          )}
-                          {duplicateCustomer && (
-                            <div style={{ fontSize: '0.78rem', background: 'var(--warn-bg)', color: 'var(--warn)', padding: '6px 8px', borderRadius: '8px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
-                              <span>Existing: <strong>{duplicateCustomer.name}</strong></span>
-                              <button
-                                type="button"
-                                className="link-btn"
-                                onClick={() => {
-                                  setSelectedCustomer(duplicateCustomer);
-                                  setDuplicateCustomer(null);
-                                  setCustQuery('');
-                                  setQuickName('');
-                                  resetIdempotencyKey();
-                                }}
-                              >
-                                Link Existing
-                              </button>
-                            </div>
-                          )}
-                        </>
-                      )}
-                    </div>
-                  )}
-
-                  {/* Payment Tender */}
-                  <div className="mode-toggle" role="group" aria-label="Payment tender" style={{ width: '100%' }}>
-                    <button
-                      type="button"
-                      className={`mode-btn${tender === 'cash' ? ' active' : ''}`}
-                      style={{ flex: 1 }}
-                      onClick={() => setTender('cash')}
-                    >
-                      Cash
+              {/* Inline Customer Phone & Name (Guest default) */}
+              <div style={{ borderTop: '1px solid var(--border)', paddingTop: 10, display: 'flex', flexDirection: 'column', gap: 6 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <span style={{ fontSize: '0.78rem', fontWeight: 600 }}>Customer (leave blank for Guest)</span>
+                  {(linkedCustomer || phoneInput || nameInput) && (
+                    <button type="button" className="link-btn" onClick={clearCustomerDraft} style={{ padding: '2px 8px', fontSize: '0.72rem' }}>
+                      Guest
                     </button>
-                    <button
-                      type="button"
-                      className={`mode-btn${tender === 'upi' ? ' active' : ''}`}
-                      style={{ flex: 1 }}
-                      onClick={() => setTender('upi')}
-                    >
-                      UPI
-                    </button>
-                  </div>
-
-                  {tender === 'cash' ? (
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                      <label htmlFor="cash-received" style={{ fontSize: '0.78rem', fontWeight: 600 }}>
-                        Cash Received (₹ · blank = exact)
-                      </label>
-                      <input
-                        id="cash-received"
-                        type="number"
-                        min="0"
-                        step="0.01"
-                        placeholder={String(payableTotalPaise / 100)}
-                        value={cashReceivedRupees}
-                        onChange={(e) => setCashReceivedRupees(e.target.value)}
-                        style={{ padding: '8px 10px', borderRadius: '8px', border: '1px solid var(--border)' }}
-                      />
-                      <div style={{ fontSize: '0.8rem', color: 'var(--ink-muted)' }}>
-                        Change due: <strong>{formatInr(changePaise)}</strong>
-                      </div>
-                    </div>
-                  ) : (
-                    <label style={{ fontSize: '0.82rem', display: 'flex', gap: '8px', alignItems: 'center' }}>
-                      <input
-                        type="checkbox"
-                        checked={upiConfirmed}
-                        onChange={(e) => setUpiConfirmed(e.target.checked)}
-                      />
-                      I confirm UPI payment of {formatInr(payableTotalPaise)} was received
-                    </label>
                   )}
-
-                  <button
-                    type="button"
-                    disabled={busy || !data.migrationApplied || (tender === 'upi' && !upiConfirmed)}
-                    onClick={handlePay}
-                    style={{
-                      border: 0,
-                      background: 'var(--accent)',
-                      color: '#fff',
-                      borderRadius: '10px',
-                      padding: '11px 14px',
-                      fontWeight: 700,
-                      cursor: busy ? 'wait' : 'pointer',
-                    }}
-                  >
-                    {busy ? 'Saving bill…' : `Pay ${formatInr(payableTotalPaise)} & Print`}
-                  </button>
                 </div>
-              )}
-            </section>
-          </aside>
-        </main>
-      </div>
-
-      {/* Size & Add-on Picker Modal */}
-      {pickingItem && (
-        <dialog open className="detail-dialog" aria-labelledby="pick-title">
-          <div className="dialog-head">
-            <h1 id="pick-title">{pickingItem.name}</h1>
-            <button type="button" className="link-btn" onClick={() => setPickingItem(null)}>
-              Cancel
-            </button>
-          </div>
-          <div className="dialog-body" style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-            {pickingItem.sizes.filter((s) => !s.isArchived).length > 0 && (
-              <div>
-                <strong style={{ fontSize: '0.84rem' }}>Select Size</strong>
-                <div style={{ display: 'flex', gap: '8px', marginTop: '6px', flexWrap: 'wrap' }}>
-                  {pickingItem.sizes
-                    .filter((s) => !s.isArchived)
-                    .map((s) => (
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
+                  <input
+                    type="tel"
+                    placeholder="Phone (10 digits)"
+                    aria-label="Customer phone"
+                    value={phoneInput}
+                    onChange={(e) => handlePhoneChange(e.target.value)}
+                    style={{ padding: '7px 8px', borderRadius: 8, border: '1px solid var(--border)', fontSize: '0.82rem' }}
+                  />
+                  <input
+                    type="text"
+                    placeholder="Name"
+                    aria-label="Customer name"
+                    value={nameInput}
+                    onChange={(e) => handleNameChange(e.target.value)}
+                    style={{ padding: '7px 8px', borderRadius: 8, border: '1px solid var(--border)', fontSize: '0.82rem' }}
+                  />
+                </div>
+                {linkedCustomer && (
+                  <div style={{ fontSize: '0.76rem', background: 'var(--accent-soft)', color: 'var(--accent-deep)', padding: '5px 8px', borderRadius: 8 }}>
+                    Returning: <strong>{linkedCustomer.name}</strong> · Last visit: {linkedCustomer.lastVisitDate ?? 'First'} ·{' '}
+                    <strong>{linkedCustomer.loyaltyBalance ?? 0} pts</strong>
+                  </div>
+                )}
+                {nameSuggestions.length > 0 && !linkedCustomer && (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                    {nameSuggestions.map((s) => (
                       <button
                         key={s.id}
                         type="button"
                         className="link-btn"
-                        style={
-                          pickedSizeId === s.id
-                            ? { background: 'var(--accent-soft)', borderColor: 'var(--accent)', color: 'var(--accent-deep)' }
-                            : undefined
-                        }
-                        onClick={() => setPickedSizeId(s.id)}
+                        style={{ textAlign: 'left', fontSize: '0.76rem' }}
+                        onClick={() => {
+                          setLinkedCustomer(s);
+                          setPhoneInput(s.phoneDisplay);
+                          setNameInput(s.name);
+                          setNameSuggestions([]);
+                          setPhoneConflict(null);
+                          resetIdempotencyKey();
+                        }}
                       >
-                        {s.label} ({formatInr(s.effectiveWalkInPaise)})
+                        {s.name} ({s.phoneDisplay}) · {s.loyaltyBalance ?? 0} pts
                       </button>
                     ))}
+                  </div>
+                )}
+                {phoneConflict && (
+                  <div style={{ fontSize: '0.76rem', background: 'var(--warn-bg)', color: 'var(--warn)', padding: '6px 8px', borderRadius: 8, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                    <span>Phone belongs to <strong>{phoneConflict.name}</strong></span>
+                    <button
+                      type="button"
+                      className="link-btn"
+                      onClick={() => {
+                        setLinkedCustomer(phoneConflict);
+                        setNameInput(phoneConflict.name);
+                        setPhoneInput(phoneConflict.phoneDisplay);
+                        setPhoneConflict(null);
+                        resetIdempotencyKey();
+                      }}
+                    >
+                      Use Existing
+                    </button>
+                  </div>
+                )}
+                <details style={{ fontSize: '0.76rem', color: 'var(--ink-muted)' }}>
+                  <summary style={{ cursor: 'pointer' }}>Address &amp; private notes (optional)</summary>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 6 }}>
+                    <input
+                      type="text"
+                      placeholder="Address (optional)"
+                      value={addressInput}
+                      onChange={(e) => setAddressInput(e.target.value)}
+                      style={{ padding: '6px 8px', borderRadius: 8, border: '1px solid var(--border)', fontSize: '0.8rem' }}
+                    />
+                    <input
+                      type="text"
+                      placeholder="Private note (kept off receipts)"
+                      value={notesInput}
+                      onChange={(e) => setNotesInput(e.target.value)}
+                      style={{ padding: '6px 8px', borderRadius: 8, border: '1px solid var(--border)', fontSize: '0.8rem' }}
+                    />
+                  </div>
+                </details>
+              </div>
+
+              {/* Cart Lines */}
+              {cart.length === 0 ? (
+                <div className="empty-box">Tap any in-stock item to add it to the order.</div>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  {cart.map((line) => (
+                    <div key={line.key} style={{ borderBottom: '1px solid var(--border)', paddingBottom: 8, display: 'flex', justifyContent: 'space-between', gap: 6 }}>
+                      <div style={{ fontSize: '0.82rem', minWidth: 0 }}>
+                        <strong>{line.itemName}</strong>
+                        {line.sizeLabel && <div style={{ color: 'var(--ink-muted)', fontSize: '0.74rem' }}>Size: {line.sizeLabel}</div>}
+                        {line.addonLabels.length > 0 && <div style={{ color: 'var(--ink-muted)', fontSize: '0.74rem' }}>+ {line.addonLabels.join(', ')}</div>}
+                        {line.prepNote && <div style={{ color: 'var(--accent-deep)', fontSize: '0.74rem' }}>Note: {line.prepNote}</div>}
+                        <div style={{ fontSize: '0.76rem', marginTop: 2 }}>
+                          {formatInr(line.unitPricePaise)} × {line.quantity} = <strong>{formatInr(line.unitPricePaise * line.quantity)}</strong>
+                        </div>
+                      </div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 4, shrink: 0 } as never}>
+                        <button type="button" className="link-btn" style={{ padding: '3px 7px' }} onClick={() => openLineEditor(line)}>
+                          Edit
+                        </button>
+                        <button type="button" className="link-btn" style={{ padding: '3px 7px' }} onClick={() => updateCartQty(line.key, -1)}>−</button>
+                        <span style={{ minWidth: 16, textAlign: 'center', fontSize: '0.82rem' }}>{line.quantity}</span>
+                        <button type="button" className="link-btn" style={{ padding: '3px 7px' }} onClick={() => updateCartQty(line.key, 1)}>+</button>
+                      </div>
+                    </div>
+                  ))}
+
+                  {/* Discount, Packaging & Loyalty */}
+                  <div style={{ display: 'flex', gap: 6, alignItems: 'center', fontSize: '0.78rem' }}>
+                    <label>Discount:</label>
+                    <select
+                      value={discountType}
+                      onChange={(e) => {
+                        setDiscountType(e.target.value as DiscountType);
+                        resetIdempotencyKey();
+                      }}
+                      style={{ padding: '4px 6px', borderRadius: 6, border: '1px solid var(--border)' }}
+                    >
+                      <option value="flat">₹ Flat</option>
+                      <option value="percent">% Pct</option>
+                    </select>
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      placeholder="0"
+                      value={discountInputStr}
+                      onChange={(e) => {
+                        setDiscountInputStr(e.target.value);
+                        resetIdempotencyKey();
+                      }}
+                      style={{ width: 78, padding: '4px 6px', borderRadius: 6, border: '1px solid var(--border)' }}
+                    />
+                  </div>
+
+                  {orderType === 'takeaway' && (
+                    <div style={{ display: 'flex', gap: 6, alignItems: 'center', fontSize: '0.78rem' }}>
+                      <label htmlFor="pkg-charge">Packaging (₹):</label>
+                      <input
+                        id="pkg-charge"
+                        type="number"
+                        min="0"
+                        step="1"
+                        value={packagingRupees}
+                        onChange={(e) => {
+                          setPackagingRupees(e.target.value);
+                          resetIdempotencyKey();
+                        }}
+                        style={{ width: 78, padding: '4px 6px', borderRadius: 6, border: '1px solid var(--border)' }}
+                      />
+                    </div>
+                  )}
+
+                  {linkedCustomer && data.loyaltySettings.isEnabled && (linkedCustomer.loyaltyBalance ?? 0) >= data.loyaltySettings.minRedeemPoints && (
+                    <div style={{ display: 'flex', gap: 6, alignItems: 'center', fontSize: '0.78rem' }}>
+                      <label htmlFor="redeem-pts">Redeem pts:</label>
+                      <input
+                        id="redeem-pts"
+                        type="number"
+                        min="0"
+                        max={linkedCustomer.loyaltyBalance ?? 0}
+                        placeholder={`Min ${data.loyaltySettings.minRedeemPoints}`}
+                        value={redeemPointsInput}
+                        onChange={(e) => {
+                          setRedeemPointsInput(e.target.value);
+                          resetIdempotencyKey();
+                        }}
+                        style={{ width: 85, padding: '4px 6px', borderRadius: 6, border: '1px solid var(--border)' }}
+                      />
+                    </div>
+                  )}
+
+                  {/* Explicit Totals */}
+                  <div style={{ borderTop: '1px solid var(--border)', paddingTop: 8, fontSize: '0.82rem' }}>
+                    <div className="metric-row"><span>Item Subtotal</span><span>{formatInr(itemSubtotalPaise)}</span></div>
+                    {discountPaise > 0 && <div className="metric-row" style={{ color: 'var(--ok)' }}><span>Discount</span><span>−{formatInr(discountPaise)}</span></div>}
+                    {packagingChargePaise > 0 && <div className="metric-row"><span>Packaging (Takeaway)</span><span>+{formatInr(packagingChargePaise)}</span></div>}
+                    {loyaltyDiscountPaise > 0 && <div className="metric-row" style={{ color: 'var(--ok)' }}><span>Loyalty ({redeemPoints} pts)</span><span>−{formatInr(loyaltyDiscountPaise)}</span></div>}
+                    <div className="metric-row" style={{ fontSize: '1.08rem', paddingTop: 6 }}>
+                      <strong>Payable Total</strong>
+                      <strong style={{ color: 'var(--accent-deep)' }}>{formatInr(payableTotalPaise)}</strong>
+                    </div>
+                  </div>
+
+                  {/* Tender */}
+                  <div className="mode-toggle" role="group" aria-label="Payment tender" style={{ width: '100%' }}>
+                    <button type="button" className={`mode-btn${tender === 'cash' ? ' active' : ''}`} style={{ flex: 1 }} onClick={() => setTender('cash')}>Cash</button>
+                    <button type="button" className={`mode-btn${tender === 'upi' ? ' active' : ''}`} style={{ flex: 1 }} onClick={() => setTender('upi')}>UPI</button>
+                  </div>
+
+                  {tender === 'cash' ? (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                      <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                        <input
+                          id="cash-received"
+                          type="number"
+                          min="0"
+                          step="0.01"
+                          placeholder={`Cash ₹ (${payableTotalPaise / 100})`}
+                          value={cashReceivedRupees}
+                          onChange={(e) => setCashReceivedRupees(e.target.value)}
+                          style={{ flex: 1, padding: '7px 9px', borderRadius: 8, border: '1px solid var(--border)', fontSize: '0.84rem' }}
+                        />
+                        <span className="status-pill pill-ok">{formatInr(changePaise)} change due</span>
+                      </div>
+                    </div>
+                  ) : (
+                    <label style={{ fontSize: '0.82rem', display: 'flex', gap: 8, alignItems: 'center' }}>
+                      <input type="checkbox" checked={upiConfirmed} onChange={(e) => setUpiConfirmed(e.target.checked)} />
+                      I confirm UPI payment of {formatInr(payableTotalPaise)} was received
+                    </label>
+                  )}
+
+                  {/* Actions: Hold | Pay | Pay & Print */}
+                  <div style={{ display: 'grid', gridTemplateColumns: 'auto 1fr 1fr', gap: 6 }}>
+                    <button
+                      type="button"
+                      className="link-btn"
+                      disabled={busy || !data.v2MigrationApplied}
+                      onClick={handleHoldOrder}
+                    >
+                      Hold
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy || !data.migrationApplied || (tender === 'upi' && !upiConfirmed)}
+                      onClick={() => submitCheckout(false)}
+                      style={{ border: '1px solid var(--accent)', background: '#fff', color: 'var(--accent-deep)', borderRadius: 8, padding: '9px 10px', fontWeight: 700, cursor: 'pointer' }}
+                    >
+                      Pay
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy || !data.migrationApplied || (tender === 'upi' && !upiConfirmed)}
+                      onClick={() => submitCheckout(true)}
+                      style={{ border: 0, background: 'var(--accent)', color: '#fff', borderRadius: 8, padding: '9px 10px', fontWeight: 700, cursor: 'pointer' }}
+                    >
+                      {busy ? 'Saving…' : 'Pay & Print'}
+                    </button>
+                  </div>
+                </div>
+              )}
+            </section>
+          </aside>
+        </div>
+      )}
+
+      {activeTab === 'held' && (
+        <section className="panel" aria-label="Held orders">
+          <div className="panel-header">
+            <h2 className="panel-title">Held Orders ({data.heldOrders.length})</h2>
+          </div>
+          {data.heldOrders.length === 0 ? (
+            <div className="empty-box">No held orders right now.</div>
+          ) : (
+            <div className="attention-list">
+              {data.heldOrders.map((h) => (
+                <div key={h.id} className="attention-item" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+                  <div>
+                    <strong>{h.ticketLabel}</strong> · {h.orderType === 'takeaway' ? 'Takeaway' : 'Dine-in'}
+                    <div className="attention-item-detail">
+                      {h.items.reduce((s, l) => s + l.quantity, 0)} item(s) · Est. {formatInr(h.estimatedTotalPaise)} ·{' '}
+                      {new Date(h.updatedAt).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit' })}
+                    </div>
+                  </div>
+                  <div style={{ display: 'flex', gap: 8 }}>
+                    <button type="button" className="link-btn" onClick={() => handleResumeHeld(h)}>Resume</button>
+                    <button type="button" className="link-btn" onClick={() => handleDiscardHeld(h.id)}>Discard</button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
+
+      {activeTab === 'history' && (
+        <section className="panel" aria-label="Bill history">
+          <div className="panel-header">
+            <div>
+              <h2 className="panel-title">Bill History</h2>
+              <p className="panel-sub">Search by bill number, customer name, or phone</p>
+            </div>
+            <div className="control-group">
+              <label htmlFor="hist-search">Search</label>
+              <input
+                id="hist-search"
+                type="search"
+                placeholder="FC-..., name, or phone…"
+                value={historyQuery}
+                onChange={(e) => {
+                  setHistoryQuery(e.target.value);
+                  searchHistory(e.target.value);
+                }}
+              />
+            </div>
+          </div>
+
+          {historyBills.length === 0 ? (
+            <div className="empty-box">No matching bills found.</div>
+          ) : (
+            <div className="table-wrapper" tabIndex={0} role="region" aria-label="Bill history table">
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th>Bill #</th>
+                    <th>Date</th>
+                    <th>Customer</th>
+                    <th>Method</th>
+                    <th>Status</th>
+                    <th className="num">Total</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {historyBills.map((bill) => (
+                    <tr key={bill.id}>
+                      <td><strong>{bill.billNumber}</strong></td>
+                      <td>{bill.businessDate}</td>
+                      <td>{bill.customerName ? `${bill.customerName} (${bill.customerPhone})` : 'Guest'}</td>
+                      <td style={{ textTransform: 'uppercase' }}>{bill.paymentTender}</td>
+                      <td>
+                        <span className={`status-pill ${bill.status === 'paid' ? 'pill-ok' : 'pill-warn'}`}>
+                          {bill.status === 'paid' ? 'Paid' : 'Refunded'}
+                        </span>
+                      </td>
+                      <td className="num"><strong>{formatInr(bill.totalPaise)}</strong></td>
+                      <td style={{ display: 'flex', gap: 6 }}>
+                        <button type="button" className="link-btn" onClick={() => setReceiptBill(bill)}>
+                          Reprint
+                        </button>
+                        {bill.status === 'paid' && (
+                          <button
+                            type="button"
+                            className="link-btn"
+                            style={{ color: 'var(--danger)' }}
+                            onClick={() => {
+                              setRefundTarget(bill);
+                              setRefundTender(bill.paymentTender);
+                              setRefundReason('');
+                              setRefundUpiConfirmed(false);
+                            }}
+                          >
+                            Refund
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* Mobile Sticky Cart Bar */}
+      {activeTab === 'new' && !mobileCartOpen && (
+        <div className="mobile-cart-bar">
+          <div>
+            <strong>{totalItemCount} item(s)</strong> · {formatInr(payableTotalPaise)}
+          </div>
+          <button
+            type="button"
+            onClick={() => setMobileCartOpen(true)}
+            style={{ border: 0, background: 'var(--accent)', color: '#fff', borderRadius: 8, padding: '6px 12px', fontWeight: 700 }}
+          >
+            View Order
+          </button>
+        </div>
+      )}
+
+      {/* Size / Add-on / Qty / Prep Note Picker */}
+      {pickingItem && (
+        <dialog open className="detail-dialog" aria-labelledby="pick-title">
+          <div className="dialog-head">
+            <h1 id="pick-title">{editingLineKey ? `Edit ${pickingItem.name}` : pickingItem.name}</h1>
+            <button type="button" className="link-btn" onClick={() => setPickingItem(null)}>Cancel</button>
+          </div>
+          <div className="dialog-body" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+            {pickingItem.sizes.filter((s) => !s.isArchived).length > 0 && (
+              <div>
+                <strong style={{ fontSize: '0.84rem' }}>Size</strong>
+                <div style={{ display: 'flex', gap: 8, marginTop: 6, flexWrap: 'wrap' }}>
+                  {pickingItem.sizes.filter((s) => !s.isArchived).map((s) => (
+                    <button
+                      key={s.id}
+                      type="button"
+                      className="link-btn"
+                      style={pickedSizeId === s.id ? { background: 'var(--accent-soft)', borderColor: 'var(--accent)', color: 'var(--accent-deep)' } : undefined}
+                      onClick={() => setPickedSizeId(s.id)}
+                    >
+                      {s.label} ({formatInr(s.effectiveWalkInPaise)})
+                    </button>
+                  ))}
                 </div>
               </div>
             )}
@@ -961,49 +1256,64 @@ export default function SalesClient({ initialData }: { initialData: SalesWorkspa
             {data.addons.filter((a) => pickingItem.addonIds.includes(a.id) && a.isAvailable && !a.isArchived).length > 0 && (
               <div>
                 <strong style={{ fontSize: '0.84rem' }}>Add-ons</strong>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', marginTop: '6px' }}>
-                  {data.addons
-                    .filter((a) => pickingItem.addonIds.includes(a.id) && a.isAvailable && !a.isArchived)
-                    .map((addon) => (
-                      <label key={addon.id} style={{ fontSize: '0.84rem', display: 'flex', gap: '6px', alignItems: 'center' }}>
-                        <input
-                          type="checkbox"
-                          checked={pickedAddonIds.includes(addon.id)}
-                          onChange={(e) =>
-                            setPickedAddonIds((prev) =>
-                              e.target.checked ? [...prev, addon.id] : prev.filter((id) => id !== addon.id),
-                            )
-                          }
-                        />
-                        {addon.name} (+{formatInr(addon.pricePaise)})
-                      </label>
-                    ))}
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 6 }}>
+                  {data.addons.filter((a) => pickingItem.addonIds.includes(a.id) && a.isAvailable && !a.isArchived).map((addon) => (
+                    <label key={addon.id} style={{ fontSize: '0.84rem', display: 'flex', gap: 6, alignItems: 'center' }}>
+                      <input
+                        type="checkbox"
+                        checked={pickedAddonIds.includes(addon.id)}
+                        onChange={(e) =>
+                          setPickedAddonIds((prev) =>
+                            e.target.checked ? [...prev, addon.id] : prev.filter((id) => id !== addon.id),
+                          )
+                        }
+                      />
+                      {addon.name} (+{formatInr(addon.pricePaise)})
+                    </label>
+                  ))}
                 </div>
               </div>
             )}
 
+            <div style={{ display: 'grid', gridTemplateColumns: '90px 1fr', gap: 10 }}>
+              <div>
+                <label style={{ fontSize: '0.78rem', fontWeight: 600 }}>Qty</label>
+                <input
+                  type="number"
+                  min="1"
+                  value={pickedQty}
+                  onChange={(e) => setPickedQty(Math.max(1, Number(e.target.value) || 1))}
+                  style={{ width: '100%', padding: '7px 8px', borderRadius: 8, border: '1px solid var(--border)' }}
+                />
+              </div>
+              <div>
+                <label style={{ fontSize: '0.78rem', fontWeight: 600 }}>Preparation Note (optional)</label>
+                <input
+                  type="text"
+                  placeholder="e.g. Less sugar, extra hot"
+                  value={pickedPrepNote}
+                  onChange={(e) => setPickedPrepNote(e.target.value)}
+                  style={{ width: '100%', padding: '7px 8px', borderRadius: 8, border: '1px solid var(--border)' }}
+                />
+              </div>
+            </div>
+
             <button
               type="button"
               onClick={() => {
-                addLineToCart(pickingItem, pickedSizeId, pickedAddonIds);
+                applyLineToCart(pickingItem, pickedSizeId, pickedAddonIds, pickedQty, pickedPrepNote, editingLineKey);
                 setPickingItem(null);
+                setEditingLineKey(null);
               }}
-              style={{
-                border: 0,
-                background: 'var(--accent)',
-                color: '#fff',
-                borderRadius: '8px',
-                padding: '9px 14px',
-                fontWeight: 600,
-              }}
+              style={{ border: 0, background: 'var(--accent)', color: '#fff', borderRadius: 8, padding: '9px 14px', fontWeight: 600 }}
             >
-              Add to Bill
+              {editingLineKey ? 'Update Line' : 'Add to Order'}
             </button>
           </div>
         </dialog>
       )}
 
-      {/* Printable Thermal Receipt Dialog (80mm / 58mm compatible) */}
+      {/* Printable Thermal Receipt Dialog */}
       <dialog
         ref={receiptDialogRef}
         className="detail-dialog receipt-dialog"
@@ -1011,41 +1321,34 @@ export default function SalesClient({ initialData }: { initialData: SalesWorkspa
         onClose={() => setReceiptBill(null)}
       >
         <div className="dialog-head no-print">
-          <h1 id="receipt-title">Receipt · {receiptBill?.billNumber}</h1>
-          <div style={{ display: 'flex', gap: '8px' }}>
+          <h1 id="receipt-title">Reprint / Receipt · {receiptBill?.billNumber}</h1>
+          <div style={{ display: 'flex', gap: 8 }}>
             <button
               type="button"
               onClick={() => window.print()}
-              style={{
-                border: 0,
-                background: 'var(--accent)',
-                color: '#fff',
-                borderRadius: '8px',
-                padding: '6px 12px',
-                fontWeight: 600,
-              }}
+              style={{ border: 0, background: 'var(--accent)', color: '#fff', borderRadius: 8, padding: '6px 12px', fontWeight: 600 }}
             >
               Print Receipt
             </button>
-            <button type="button" className="link-btn" onClick={() => setReceiptBill(null)}>
-              Close
-            </button>
+            <button type="button" className="link-btn" onClick={() => setReceiptBill(null)}>Close</button>
           </div>
         </div>
         <div className="dialog-body">
           {receiptBill && (
             <div className="receipt-sheet">
               <div style={{ textAlign: 'center', fontWeight: 700 }}>FILLINGS CAFE</div>
-              <div style={{ textAlign: 'center', fontSize: '11px', marginBottom: '8px' }}>
-                Walk-in Receipt · INR
+              <div style={{ textAlign: 'center', fontSize: '11px', marginBottom: 8 }}>
+                {receiptBill.orderType === 'takeaway' ? 'TAKEAWAY' : 'DINE-IN'} RECEIPT · INR
               </div>
               <div>Bill: {receiptBill.billNumber}</div>
               <div>Date: {receiptBill.businessDate}</div>
+              <div>Customer: {receiptBill.customerName || 'Guest'}</div>
+              {receiptBill.customerPhone && <div>Phone: {receiptBill.customerPhone}</div>}
               <div>Tender: {receiptBill.paymentTender.toUpperCase()}</div>
               <div>Status: {receiptBill.status.toUpperCase()}</div>
               <hr style={{ border: 0, borderTop: '1px dashed #000', margin: '6px 0' }} />
               {receiptBill.items.map((item) => (
-                <div key={item.id} style={{ marginBottom: '4px' }}>
+                <div key={item.id} style={{ marginBottom: 4 }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                     <span>
                       {item.quantity}x {item.itemName}
@@ -1054,27 +1357,48 @@ export default function SalesClient({ initialData }: { initialData: SalesWorkspa
                     <span>{formatInr(item.lineTotalPaise)}</span>
                   </div>
                   {item.addons.length > 0 && (
-                    <div style={{ fontSize: '10px', paddingLeft: '10px' }}>
+                    <div style={{ fontSize: '10px', paddingLeft: 10 }}>
                       + {item.addons.map((a) => a.name).join(', ')}
+                    </div>
+                  )}
+                  {item.prepNote && (
+                    <div style={{ fontSize: '10px', paddingLeft: 10 }}>
+                      Note: {item.prepNote}
                     </div>
                   )}
                 </div>
               ))}
               <hr style={{ border: 0, borderTop: '1px dashed #000', margin: '6px 0' }} />
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 700 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                <span>Subtotal</span>
+                <span>{formatInr(receiptBill.subtotalPaise)}</span>
+              </div>
+              {receiptBill.discountPaise > 0 && (
+                <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                  <span>Discount ({receiptBill.discountType === 'percent' ? `${receiptBill.discountInput}%` : 'Flat'})</span>
+                  <span>−{formatInr(receiptBill.discountPaise)}</span>
+                </div>
+              )}
+              {receiptBill.packagingChargePaise > 0 && (
+                <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                  <span>Packaging (Takeaway)</span>
+                  <span>+{formatInr(receiptBill.packagingChargePaise)}</span>
+                </div>
+              )}
+              {receiptBill.loyaltyDiscountPaise > 0 && (
+                <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                  <span>Loyalty ({receiptBill.loyaltyPointsRedeemed} pts)</span>
+                  <span>−{formatInr(receiptBill.loyaltyDiscountPaise)}</span>
+                </div>
+              )}
+              <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 700, marginTop: 4 }}>
                 <span>TOTAL</span>
                 <span>{formatInr(receiptBill.totalPaise)}</span>
               </div>
               {receiptBill.paymentTender === 'cash' && receiptBill.cashReceivedPaise !== null && (
                 <>
-                  <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                    <span>Cash</span>
-                    <span>{formatInr(receiptBill.cashReceivedPaise)}</span>
-                  </div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                    <span>Change</span>
-                    <span>{formatInr(receiptBill.changePaise ?? 0)}</span>
-                  </div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>Cash</span><span>{formatInr(receiptBill.cashReceivedPaise)}</span></div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>Change</span><span>{formatInr(receiptBill.changePaise ?? 0)}</span></div>
                 </>
               )}
               {receiptBill.refund && (
@@ -1085,7 +1409,7 @@ export default function SalesClient({ initialData }: { initialData: SalesWorkspa
                   <div>Reason: {receiptBill.refund.reason}</div>
                 </>
               )}
-              <div style={{ textAlign: 'center', marginTop: '10px', fontSize: '11px' }}>
+              <div style={{ textAlign: 'center', marginTop: 10, fontSize: '11px' }}>
                 Thank you for visiting Fillings Cafe!
               </div>
             </div>
@@ -1093,7 +1417,7 @@ export default function SalesClient({ initialData }: { initialData: SalesWorkspa
         </div>
       </dialog>
 
-      {/* Full Refund Confirmation Dialog */}
+      {/* Separate Full Refund Workflow */}
       <dialog
         ref={refundDialogRef}
         className="detail-dialog"
@@ -1101,36 +1425,29 @@ export default function SalesClient({ initialData }: { initialData: SalesWorkspa
         onClose={() => setRefundTarget(null)}
       >
         <div className="dialog-head">
-          <h1 id="refund-title">Full Refund · {refundTarget?.billNumber}</h1>
-          <button type="button" className="link-btn" onClick={() => setRefundTarget(null)}>
-            Cancel
-          </button>
+          <h1 id="refund-title">Refund Workflow · {refundTarget?.billNumber}</h1>
+          <button type="button" className="link-btn" onClick={() => setRefundTarget(null)}>Cancel</button>
         </div>
-        <div className="dialog-body" style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+        <div className="dialog-body" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
           {refundTarget && (
             <>
               <p style={{ margin: 0, fontSize: '0.86rem' }}>
-                Original bill total: <strong>{formatInr(refundTarget.totalPaise)}</strong>. Original
-                receipt is preserved; this records a full refund and removes the bill from net sales.
+                Original total: <strong>{formatInr(refundTarget.totalPaise)}</strong>. No money or loyalty points are reversed until you confirm below.
               </p>
               <div>
                 <label style={{ fontSize: '0.82rem', fontWeight: 600 }}>Refund Tender</label>
                 <select
                   value={refundTender}
                   onChange={(e) => setRefundTender(e.target.value as PaymentTender)}
-                  style={{ width: '100%', padding: '8px 10px', borderRadius: '8px', border: '1px solid var(--border)' }}
+                  style={{ width: '100%', padding: '8px 10px', borderRadius: 8, border: '1px solid var(--border)' }}
                 >
                   <option value="cash">Cash</option>
                   <option value="upi">UPI (Manual return)</option>
                 </select>
               </div>
               {refundTender === 'upi' && (
-                <label style={{ fontSize: '0.82rem', display: 'flex', gap: '8px', alignItems: 'center' }}>
-                  <input
-                    type="checkbox"
-                    checked={refundUpiConfirmed}
-                    onChange={(e) => setRefundUpiConfirmed(e.target.checked)}
-                  />
+                <label style={{ fontSize: '0.82rem', display: 'flex', gap: 8, alignItems: 'center' }}>
+                  <input type="checkbox" checked={refundUpiConfirmed} onChange={(e) => setRefundUpiConfirmed(e.target.checked)} />
                   I confirm I sent the UPI refund of {formatInr(refundTarget.totalPaise)} manually
                 </label>
               )}
@@ -1139,24 +1456,17 @@ export default function SalesClient({ initialData }: { initialData: SalesWorkspa
                 <input
                   type="text"
                   required
-                  placeholder="e.g. Order cancelled before preparation"
+                  placeholder="e.g. Order cancelled"
                   value={refundReason}
                   onChange={(e) => setRefundReason(e.target.value)}
-                  style={{ width: '100%', padding: '8px 10px', borderRadius: '8px', border: '1px solid var(--border)' }}
+                  style={{ width: '100%', padding: '8px 10px', borderRadius: 8, border: '1px solid var(--border)' }}
                 />
               </div>
               <button
                 type="button"
                 disabled={busy || !refundReason.trim() || (refundTender === 'upi' && !refundUpiConfirmed)}
                 onClick={handleConfirmRefund}
-                style={{
-                  border: 0,
-                  background: 'var(--danger)',
-                  color: '#fff',
-                  borderRadius: '8px',
-                  padding: '9px 14px',
-                  fontWeight: 600,
-                }}
+                style={{ border: 0, background: 'var(--danger)', color: '#fff', borderRadius: 8, padding: '9px 14px', fontWeight: 600 }}
               >
                 {busy ? 'Recording refund…' : 'Confirm Full Refund'}
               </button>
@@ -1164,6 +1474,6 @@ export default function SalesClient({ initialData }: { initialData: SalesWorkspa
           )}
         </div>
       </dialog>
-    </div>
+    </AppShell>
   );
 }

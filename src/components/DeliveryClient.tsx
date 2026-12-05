@@ -194,14 +194,9 @@ export default function DeliveryClient({ initialData }: { initialData: DeliveryW
         <ul className="nav-list">
           {NAV_MODULES.map((item) => (
             <li key={item.name} className={`nav-item${item.active ? ' active' : ''}`}>
-              {item.href ? (
-                <Link href={item.href} style={{ color: 'inherit', textDecoration: 'none', flex: 1 }}>
-                  {item.name}
-                </Link>
-              ) : (
-                <span>{item.name}</span>
-              )}
-              {!item.active && <span className="nav-tag">{item.state}</span>}
+              <Link href={item.href} style={{ color: 'inherit', textDecoration: 'none', flex: 1 }}>
+                {item.name}
+              </Link>
             </li>
           ))}
         </ul>

@@ -4,6 +4,8 @@ import type { MenuAddon, MenuCategory, MenuItemView } from '../menu/types';
 export type PaymentTender = 'cash' | 'upi';
 export type BillStatus = 'paid' | 'refunded';
 export type WalkInDayStatus = 'open' | 'closed' | 'confirmed_zero';
+export type OrderType = 'dine_in' | 'takeaway';
+export type DiscountType = 'flat' | 'percent';
 
 export interface SalesAddonSnapshot {
   id: string;
@@ -25,6 +27,7 @@ export interface SalesBillItemView {
   sizeLabel: string | null;
   addons: SalesAddonSnapshot[];
   comboComponents: SalesComboSnapshot[];
+  prepNote: string;
   quantity: number;
   unitPricePaise: number;
   lineTotalPaise: number;
@@ -46,6 +49,14 @@ export interface SalesBillView {
   businessDate: string;
   channel: 'walk_in';
   customerId: string | null;
+  customerName: string | null;
+  customerPhone: string | null;
+  orderType: OrderType;
+  subtotalPaise: number;
+  discountType: DiscountType;
+  discountInput: number;
+  discountPaise: number;
+  packagingChargePaise: number;
   paymentTender: PaymentTender;
   cashReceivedPaise: number | null;
   changePaise: number | null;
@@ -63,13 +74,27 @@ export interface CheckoutLineInput {
   sizeId: string | null;
   addonIds: string[];
   quantity: number;
+  prepNote?: string;
   expectedUnitPricePaise?: number;
+}
+
+export interface CustomerDraftInput {
+  phone?: string;
+  name?: string;
+  address?: string;
+  notes?: string;
 }
 
 export interface CheckoutInput {
   idempotencyKey: string;
   businessDate?: string;
+  heldOrderId?: string | null;
   customerId?: string | null;
+  customerDraft?: CustomerDraftInput;
+  orderType?: OrderType;
+  packagingChargePaise?: number;
+  discountType?: DiscountType;
+  discountInput?: number;
   paymentTender: PaymentTender;
   cashReceivedPaise?: number | null;
   upiConfirmed?: boolean;
@@ -78,9 +103,26 @@ export interface CheckoutInput {
   items: CheckoutLineInput[];
 }
 
+export interface HeldOrderView {
+  id: string;
+  ticketLabel: string;
+  businessDate: string;
+  orderType: OrderType;
+  packagingChargePaise: number;
+  discountType: DiscountType;
+  discountInput: number;
+  customerId: string | null;
+  customerDraft: CustomerDraftInput;
+  items: CheckoutLineInput[];
+  estimatedTotalPaise: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface SalesWorkspacePayload {
   databaseStatus: 'connected' | 'unavailable';
   migrationApplied: boolean;
+  v2MigrationApplied: boolean;
   businessDate: string;
   dayStatus: WalkInDayStatus;
   customersAvailable: boolean;
@@ -89,5 +131,6 @@ export interface SalesWorkspacePayload {
   addons: MenuAddon[];
   menuItems: MenuItemView[];
   bills: SalesBillView[];
+  heldOrders: HeldOrderView[];
   note?: string;
 }

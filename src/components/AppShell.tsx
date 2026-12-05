@@ -49,14 +49,9 @@ export default function AppShell({
             const isActive = item.href === activePath;
             return (
               <li key={item.name} className={`nav-item${isActive ? ' active' : ''}`}>
-                {item.href ? (
-                  <Link href={item.href} style={{ color: 'inherit', textDecoration: 'none', flex: 1 }}>
-                    {item.name}
-                  </Link>
-                ) : (
-                  <span>{item.name}</span>
-                )}
-                {!isActive && <span className="nav-tag">{item.state}</span>}
+                <Link href={item.href} style={{ color: 'inherit', textDecoration: 'none', flex: 1 }}>
+                  {item.name}
+                </Link>
               </li>
             );
           })}
@@ -76,10 +71,21 @@ export default function AppShell({
             </button>
           </div>
         </header>
-        <main style={{ padding: '20px 24px 36px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
+        <main style={{ padding: '20px 24px 80px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
           {children}
         </main>
       </div>
+
+      <nav className="mobile-bottom-bar" aria-label="Mobile Navigation">
+        {APP_NAV.filter((i) => i.mobileTab).map((tab) => {
+          const isActive = tab.href === activePath;
+          return (
+            <Link key={tab.href} href={tab.href} className={`mobile-tab${isActive ? ' active' : ''}`}>
+              {tab.shortName}
+            </Link>
+          );
+        })}
+      </nav>
     </div>
   );
 }
