@@ -7,10 +7,11 @@ export type DataAvailability = 'available' | 'partial' | 'unavailable';
 export interface ChannelCoverageRow {
   channel: SalesChannel;
   label: string;
-  status: 'recorded' | 'confirmed_zero' | 'closed' | 'missing_report';
+  status: 'recorded' | 'confirmed_zero' | 'closed' | 'missing_report' | 'inactive';
   missingDays: number;
   netSalesPaise: number | null;
   orders: number | null;
+  sourceLabel?: string;
 }
 
 export interface ItemRankingRow {
@@ -81,6 +82,8 @@ export interface DashboardPayload {
     mtdOrders: number | null;
     todayAvgBillPaise: number | null;
     mtdAvgBillPaise: number | null;
+    ordersNote?: string;
+    avgBillNote?: string;
   };
   cashUpiSplit: {
     status: DataAvailability;

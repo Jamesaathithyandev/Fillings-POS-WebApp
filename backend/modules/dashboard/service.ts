@@ -105,7 +105,8 @@ export async function getDashboardData(
     return getPreviewDashboard(options.businessDate || '2026-12-04', channel);
   }
 
-  const businessDate = options.businessDate || getTodayIstDate();
+  const todayIst = getTodayIstDate();
+  const businessDate = options.businessDate || todayIst;
   const health = await checkDatabaseHealth(pool);
 
   if (!health.connected || !pool) {
@@ -158,7 +159,7 @@ export async function getDashboardData(
 
   const [hasSales, hasDelivery, hasCustomers, hasExpenses, hasGrowth, storage] = await Promise.all([
     tableExists(pool, 'sales_bills'),
-    tableExists(pool, 'daily_channel_status'),
+    tableExists(pool, 'delivery_daily_reports'),
     tableExists(pool, 'customers'),
     tableExists(pool, 'expenses'),
     tableExists(pool, 'growth_campaigns'),
@@ -172,25 +173,26 @@ export async function getDashboardData(
   if (!hasExpenses) missingModules.push('expenses/');
   if (!hasGrowth) missingModules.push('growth/');
 
-  // Read real Walk-in sales from sales_bills + sales_refunds + sales_daily_status when migrated
+  const monthStart = `${businessDate.slice(0, 7)}-01`;
+  const sameWeekdayDate = addDays(businessDate, -7);
+
+  // 1. Walk-in sales (sales_bills + sales_refunds + sales_daily_status)
   let walkInDayNetPaise: number | null = null;
   let walkInDayOrders: number | null = null;
   let walkInDayRefundsCount = 0;
   let walkInDayRefundPaise = 0;
-  let walkInMtdNetPaise: number | null = null;
-  let walkInMtdOrders: number | null = null;
+  let walkInMtdNetPaise = 0;
+  let walkInMtdOrders = 0;
+  let walkInHasMtd = false;
   let walkInCashPaise: number | null = null;
   let walkInUpiPaise: number | null = null;
   let walkInStatusRow: 'open' | 'closed' | 'confirmed_zero' | null = null;
-  let sameWeekdayNetPaise: number | null = null;
+  let walkInSameWeekdayPaise: number | null = null;
   let peakBuckets: PeakHourBucket[] = [];
   let rankedItems: ItemRankingRow[] = [];
   let itemPairs: ItemPairRow[] = [];
 
   if (hasSales) {
-    const monthStart = `${businessDate.slice(0, 7)}-01`;
-    const sameWeekdayDate = addDays(businessDate, -7);
-
     const [dayAgg, mtdAgg, prevAgg, statusRes, peakRes, itemRes, pairRes] = await Promise.all([
       pool.query<{
         net_paise: string;
@@ -288,8 +290,9 @@ export async function getDashboardData(
     walkInDayRefundsCount = Number(dayRow?.refund_count ?? 0);
     walkInDayRefundPaise = Number(dayRow?.refund_paise ?? 0);
 
-    const mtdOrders = Number(mtdRow?.orders ?? 0);
-    const mtdNet = Number(mtdRow?.net_paise ?? 0);
+    walkInMtdOrders = Number(mtdRow?.orders ?? 0);
+    walkInMtdNetPaise = Number(mtdRow?.net_paise ?? 0);
+    walkInHasMtd = walkInMtdOrders > 0;
 
     if (dayOrders > 0 || walkInStatusRow === 'open' || walkInStatusRow === 'confirmed_zero') {
       walkInDayNetPaise = dayNet;
@@ -303,13 +306,8 @@ export async function getDashboardData(
       walkInUpiPaise = 0;
     }
 
-    if (mtdOrders > 0) {
-      walkInMtdNetPaise = mtdNet;
-      walkInMtdOrders = mtdOrders;
-    }
-
     if (Number(prevAgg.rows[0]?.total_rows ?? 0) > 0) {
-      sameWeekdayNetPaise = Number(prevAgg.rows[0]?.net_paise ?? 0);
+      walkInSameWeekdayPaise = Number(prevAgg.rows[0]?.net_paise ?? 0);
     }
 
     peakBuckets = peakRes.rows.map((r) => ({
@@ -337,6 +335,145 @@ export async function getDashboardData(
     }));
   }
 
+  // 2. Delivery manual daily reports (Zomato enabled by default, Swiggy inactive by default)
+  const platformSettings = new Map<'zomato' | 'swiggy', { isActive: boolean; startDate: string }>([
+    ['zomato', { isActive: true, startDate: todayIst }],
+    ['swiggy', { isActive: false, startDate: todayIst }],
+  ]);
+
+  const deliveryDayRows = new Map<
+    'zomato' | 'swiggy',
+    { status: 'recorded' | 'confirmed_zero' | 'closed'; salesPaise: number | null; orders: number | null; sourceLabel: string }
+  >();
+  const deliveryMtd = new Map<
+    'zomato' | 'swiggy',
+    { salesPaise: number; orders: number; hasRecorded: boolean; missingOrderCount: boolean }
+  >([
+    ['zomato', { salesPaise: 0, orders: 0, hasRecorded: false, missingOrderCount: false }],
+    ['swiggy', { salesPaise: 0, orders: 0, hasRecorded: false, missingOrderCount: false }],
+  ]);
+  const deliveryMissingAttention: AttentionItem[] = [];
+
+  if (hasDelivery) {
+    const [platRes, dayDelRes, mtdDelRes] = await Promise.all([
+      pool.query<{ platform: 'zomato' | 'swiggy'; is_active: boolean; start_date: string }>(
+        `SELECT platform, is_active, to_char(start_date, 'YYYY-MM-DD') AS start_date FROM delivery_platform_settings`,
+      ),
+      pool.query<{
+        platform: 'zomato' | 'swiggy';
+        status: 'recorded' | 'confirmed_zero' | 'closed';
+        reported_sales_paise: string | null;
+        order_count: number | null;
+        source_label: string;
+      }>(
+        `SELECT platform, status, reported_sales_paise, order_count, source_label
+         FROM delivery_daily_reports WHERE business_date = $1`,
+        [businessDate],
+      ),
+      pool.query<{
+        platform: 'zomato' | 'swiggy';
+        status: 'recorded' | 'confirmed_zero' | 'closed';
+        reported_sales_paise: string | null;
+        order_count: number | null;
+      }>(
+        `SELECT platform, status, reported_sales_paise, order_count
+         FROM delivery_daily_reports WHERE business_date >= $1 AND business_date <= $2`,
+        [monthStart, businessDate],
+      ),
+    ]);
+
+    for (const p of platRes.rows) {
+      platformSettings.set(p.platform, { isActive: p.is_active, startDate: p.start_date });
+    }
+    for (const r of dayDelRes.rows) {
+      deliveryDayRows.set(r.platform, {
+        status: r.status,
+        salesPaise: r.reported_sales_paise !== null ? Number(r.reported_sales_paise) : null,
+        orders: r.order_count,
+        sourceLabel: r.source_label,
+      });
+    }
+    for (const r of mtdDelRes.rows) {
+      const acc = deliveryMtd.get(r.platform)!;
+      if (r.status === 'recorded' && r.reported_sales_paise !== null) {
+        acc.salesPaise += Number(r.reported_sales_paise);
+        acc.hasRecorded = true;
+        if (r.order_count !== null) acc.orders += r.order_count;
+        else acc.missingOrderCount = true;
+      } else if (r.status === 'confirmed_zero') {
+        acc.hasRecorded = true;
+      }
+    }
+
+    // Check missing active-platform dates up to todayIst (never future dates, never inactive, never before start_date)
+    for (const plat of ['zomato', 'swiggy'] as const) {
+      const cfg = platformSettings.get(plat)!;
+      if (!cfg.isActive || cfg.startDate > todayIst) continue;
+      const missingRes = await pool.query<{ dt: string }>(
+        `SELECT to_char(d::date, 'YYYY-MM-DD') AS dt
+         FROM generate_series($1::date, $2::date, '1 day'::interval) d
+         LEFT JOIN delivery_daily_reports r
+           ON r.business_date = d::date AND r.platform = $3
+         WHERE r.id IS NULL
+         ORDER BY d DESC
+         LIMIT 5`,
+        [cfg.startDate, todayIst, plat],
+      );
+      if (missingRes.rows.length > 0) {
+        const label = plat === 'zomato' ? 'Zomato' : 'Swiggy';
+        deliveryMissingAttention.push({
+          id: `missing-delivery-${plat}`,
+          severity: 'warning',
+          category: 'missing_upload',
+          title: `${label} daily entry missing for ${missingRes.rows.length} day(s)`,
+          detail: `Latest missing: ${missingRes.rows.map((x) => x.dt).join(', ')}. Record sales, Confirmed ₹0, or Closed on /delivery.`,
+          owningModule: 'delivery/',
+          businessDate: missingRes.rows[0].dt,
+        });
+      }
+    }
+  }
+
+  function buildDeliveryChannelRow(plat: 'swiggy' | 'zomato'): ChannelCoverageRow {
+    const label = plat === 'zomato' ? 'Zomato' : 'Swiggy';
+    if (!hasDelivery) {
+      // Until 004_delivery.sql is applied: Zomato active (missing_report if <= todayIst), Swiggy inactive
+      const isFuture = businessDate > todayIst;
+      if (plat === 'swiggy') {
+        return { channel: plat, label, status: 'inactive', missingDays: 0, netSalesPaise: null, orders: null };
+      }
+      return {
+        channel: plat,
+        label,
+        status: isFuture ? 'closed' : 'missing_report',
+        missingDays: isFuture ? 0 : 1,
+        netSalesPaise: null,
+        orders: null,
+      };
+    }
+
+    const cfg = platformSettings.get(plat)!;
+    const row = deliveryDayRows.get(plat);
+    if (row) {
+      return {
+        channel: plat,
+        label,
+        status: row.status,
+        missingDays: 0,
+        netSalesPaise: row.salesPaise,
+        orders: row.orders,
+        sourceLabel: row.sourceLabel || undefined,
+      };
+    }
+    if (!cfg.isActive || businessDate < cfg.startDate) {
+      return { channel: plat, label, status: 'inactive', missingDays: 0, netSalesPaise: null, orders: null };
+    }
+    if (businessDate > todayIst) {
+      return { channel: plat, label, status: 'closed', missingDays: 0, netSalesPaise: null, orders: null };
+    }
+    return { channel: plat, label, status: 'missing_report', missingDays: 1, netSalesPaise: null, orders: null };
+  }
+
   const walkInChannelStatus: ChannelCoverageRow['status'] =
     walkInStatusRow === 'confirmed_zero' && (walkInDayOrders ?? 0) === 0
       ? 'confirmed_zero'
@@ -346,7 +483,9 @@ export async function getDashboardData(
           ? 'closed'
           : walkInStatusRow === 'open'
             ? 'recorded'
-            : 'missing_report';
+            : businessDate > todayIst
+              ? 'closed'
+              : 'missing_report';
 
   const channels: ChannelCoverageRow[] = [
     {
@@ -357,77 +496,124 @@ export async function getDashboardData(
       netSalesPaise: walkInDayNetPaise,
       orders: walkInDayOrders,
     },
-    { channel: 'swiggy', label: 'Swiggy', status: 'missing_report', missingDays: 1, netSalesPaise: null, orders: null },
-    { channel: 'zomato', label: 'Zomato', status: 'missing_report', missingDays: 1, netSalesPaise: null, orders: null },
+    buildDeliveryChannelRow('swiggy'),
+    buildDeliveryChannelRow('zomato'),
   ];
 
   const scopedChannels = channel === 'all' ? channels : channels.filter((c) => c.channel === channel);
   const missingChannels = scopedChannels.filter((c) => c.status === 'missing_report').map((c) => c.label);
   const recordedScoped = scopedChannels.filter((c) => c.status === 'recorded');
 
-  const todayNetSalesPaise =
-    channel === 'swiggy' || channel === 'zomato'
-      ? null
-      : walkInDayNetPaise;
-  const todayOrders =
-    channel === 'swiggy' || channel === 'zomato'
-      ? null
-      : walkInDayOrders;
-  const todayAvgBillPaise =
-    todayNetSalesPaise !== null && todayOrders !== null && todayOrders > 0
-      ? Math.round(todayNetSalesPaise / todayOrders)
-      : null;
+  // Aggregate Today Sales & Orders across scoped channels
+  const hasAnyRecordedOrZero = scopedChannels.some(
+    (c) => c.status === 'recorded' || c.status === 'confirmed_zero',
+  );
+  const todayNetSalesPaise = hasAnyRecordedOrZero
+    ? scopedChannels.reduce((sum, c) => sum + (c.netSalesPaise ?? 0), 0)
+    : null;
 
-  const mtdNetSalesPaise = channel === 'swiggy' || channel === 'zomato' ? null : walkInMtdNetPaise;
-  const mtdOrders = channel === 'swiggy' || channel === 'zomato' ? null : walkInMtdOrders;
+  const missingOrderChannels = recordedScoped.filter((c) => c.orders === null).map((c) => c.label);
+  const channelsWithOrders = scopedChannels.filter(
+    (c) => (c.status === 'recorded' || c.status === 'confirmed_zero') && c.orders !== null,
+  );
+
+  let todayOrders: number | null = null;
+  let todayAvgBillPaise: number | null = null;
+  let ordersNote: string | undefined;
+  let avgBillNote: string | undefined;
+
+  if (channelsWithOrders.length > 0) {
+    todayOrders = channelsWithOrders.reduce((sum, c) => sum + (c.orders ?? 0), 0);
+    if (missingOrderChannels.length > 0) {
+      ordersNote = `Partial (${missingOrderChannels.join(', ')} order count not entered)`;
+      avgBillNote = `Unavailable (${missingOrderChannels.join(', ')} order count missing)`;
+    } else if (todayOrders > 0 && todayNetSalesPaise !== null) {
+      todayAvgBillPaise = Math.round(todayNetSalesPaise / todayOrders);
+    }
+  } else if (missingOrderChannels.length > 0) {
+    ordersNote = `Unavailable (order count not entered for ${missingOrderChannels.join(', ')})`;
+    avgBillNote = `Unavailable (missing order count)`;
+  }
+
+  // Aggregate MTD Sales & Orders across scoped channels
+  let mtdSalesSum = 0;
+  let mtdHasData = false;
+  let mtdOrdersSum = 0;
+  let mtdMissingOrderCount = false;
+
+  if (channel === 'all' || channel === 'walk_in') {
+    if (walkInHasMtd) {
+      mtdSalesSum += walkInMtdNetPaise;
+      mtdOrdersSum += walkInMtdOrders;
+      mtdHasData = true;
+    }
+  }
+  for (const plat of ['zomato', 'swiggy'] as const) {
+    if (channel === 'all' || channel === plat) {
+      const m = deliveryMtd.get(plat)!;
+      if (m.hasRecorded) {
+        mtdSalesSum += m.salesPaise;
+        mtdOrdersSum += m.orders;
+        mtdHasData = true;
+        if (m.missingOrderCount) mtdMissingOrderCount = true;
+      }
+    }
+  }
+
+  const mtdNetSalesPaise = mtdHasData ? mtdSalesSum : null;
+  const mtdOrders = mtdHasData && (mtdOrdersSum > 0 || !mtdMissingOrderCount) ? mtdOrdersSum : null;
   const mtdAvgBillPaise =
-    mtdNetSalesPaise !== null && mtdOrders !== null && mtdOrders > 0
+    mtdNetSalesPaise !== null && mtdOrders !== null && mtdOrders > 0 && !mtdMissingOrderCount
       ? Math.round(mtdNetSalesPaise / mtdOrders)
       : null;
 
   let dayStatus: DayStatus = 'missing_report';
-  if (channel === 'swiggy' || channel === 'zomato') {
-    dayStatus = 'missing_report';
-  } else if (walkInStatusRow === 'closed') {
+  if (scopedChannels.every((c) => c.status === 'inactive' || c.status === 'closed')) {
     dayStatus = 'closed';
-  } else if (walkInStatusRow === 'confirmed_zero' && (walkInDayOrders ?? 0) === 0) {
+  } else if (scopedChannels.every((c) => c.status === 'confirmed_zero' || c.status === 'inactive')) {
     dayStatus = 'confirmed_zero';
-  } else if (walkInStatusRow === 'open' || (walkInDayOrders ?? 0) > 0) {
+  } else if (recordedScoped.length > 0) {
     dayStatus = 'open';
   }
 
+  const deliveryReportedNote = recordedScoped.some((c) => c.channel !== 'walk_in')
+    ? ' · Includes reported delivery sales'
+    : '';
+
   let coverageStatus: 'available' | 'partial' | 'unavailable' = 'unavailable';
   let coverageHeadline = 'No live cafe reports recorded yet for this date';
-  if (dayStatus === 'confirmed_zero' && channel === 'walk_in') {
+  if (dayStatus === 'confirmed_zero') {
     coverageStatus = 'available';
-    coverageHeadline = 'Confirmed zero-sales day (Walk-in)';
+    coverageHeadline = 'Confirmed zero-sales day';
   } else if (recordedScoped.length > 0 && missingChannels.length > 0 && todayNetSalesPaise !== null) {
     coverageStatus = 'partial';
-    coverageHeadline = `${formatInrShort(todayNetSalesPaise)} recorded · Partial coverage (${missingChannels.join(', ')} missing)`;
+    coverageHeadline = `${formatInrShort(todayNetSalesPaise)} recorded · Partial coverage (${missingChannels.join(', ')} missing)${deliveryReportedNote}`;
   } else if (recordedScoped.length > 0 && missingChannels.length === 0 && todayNetSalesPaise !== null) {
     coverageStatus = 'available';
-    coverageHeadline = `${formatInrShort(todayNetSalesPaise)} recorded (Walk-in)`;
+    coverageHeadline = `${formatInrShort(todayNetSalesPaise)} recorded${deliveryReportedNote}`;
   } else if (dayStatus === 'closed') {
-    coverageStatus = 'partial';
-    coverageHeadline =
-      todayNetSalesPaise !== null && todayNetSalesPaise > 0
-        ? `${formatInrShort(todayNetSalesPaise)} recorded · Walk-in closed${missingChannels.length ? ` (${missingChannels.join(', ')} missing)` : ''}`
-        : 'Walk-in closed for this date';
+    coverageStatus = 'unavailable';
+    coverageHeadline = 'Closed / inactive for selected channels';
   }
 
   let sameWeekdayDeltaPct: number | null = null;
-  let sameWeekdayNote = 'Requires walk-in bills or delivery uploads 7 days ago to compare same weekday.';
-  if (todayNetSalesPaise !== null && sameWeekdayNetPaise !== null && sameWeekdayNetPaise > 0) {
+  let sameWeekdayNote = 'Requires walk-in bills or delivery entries 7 days ago to compare same weekday.';
+  if (
+    (channel === 'all' || channel === 'walk_in') &&
+    walkInDayNetPaise !== null &&
+    walkInSameWeekdayPaise !== null &&
+    walkInSameWeekdayPaise > 0
+  ) {
     sameWeekdayDeltaPct = Number(
-      (((todayNetSalesPaise - sameWeekdayNetPaise) / sameWeekdayNetPaise) * 100).toFixed(1),
+      (((walkInDayNetPaise - walkInSameWeekdayPaise) / walkInSameWeekdayPaise) * 100).toFixed(1),
     );
     const sign = sameWeekdayDeltaPct >= 0 ? '+' : '';
-    sameWeekdayNote = `${sign}${sameWeekdayDeltaPct}% vs same weekday last week`;
+    sameWeekdayNote = `${sign}${sameWeekdayDeltaPct}% walk-in vs same weekday last week`;
   } else if (walkInDayRefundsCount > 0) {
     sameWeekdayNote = `Includes ${walkInDayRefundsCount} full refund(s) (-${formatInrShort(walkInDayRefundPaise)})`;
   }
 
-  const attentionItems: AttentionItem[] = [...buildStorageAttention(storage)];
+  const attentionItems: AttentionItem[] = [...buildStorageAttention(storage), ...deliveryMissingAttention];
   if (missingModules.length > 0) {
     attentionItems.push({
       id: 'live-upstream-pending',
@@ -462,12 +648,16 @@ export async function getDashboardData(
       mtdMomDeltaPct: null,
       mtdMomNote:
         mtdNetSalesPaise !== null
-          ? 'Walk-in MTD recorded (prior month comparison requires prior month bills).'
+          ? mtdMissingOrderCount
+            ? 'MTD sales include reported delivery amounts (some delivery order counts missing).'
+            : 'Recorded MTD sales across active channels.'
           : 'Requires confirmed daily sales records for current and prior month.',
       todayOrders,
       mtdOrders,
       todayAvgBillPaise,
       mtdAvgBillPaise,
+      ordersNote,
+      avgBillNote,
     },
     cashUpiSplit:
       channel === 'swiggy' || channel === 'zomato' || walkInCashPaise === null || walkInUpiPaise === null
@@ -488,24 +678,24 @@ export async function getDashboardData(
         ? {
             status: 'unavailable',
             buckets: [],
-            note: 'No paid orders recorded for this date/channel yet.',
+            note: 'Peak hours require timestamped orders (Walk-in). Daily delivery summaries have no hourly timestamps.',
           }
         : {
             status: missingChannels.length > 0 ? 'partial' : 'available',
             buckets: peakBuckets,
-            note: 'Grouped by paid order timestamp in IST.',
+            note: 'Grouped by paid walk-in order timestamp in IST.',
           },
     items:
       channel === 'swiggy' || channel === 'zomato' || rankedItems.length === 0
         ? emptyItems(
-            hasSales
-              ? 'No paid itemised walk-in bills recorded for this date/channel.'
-              : 'Requires itemised bills (sales/ or itemised delivery/ uploads).',
+            channel === 'swiggy' || channel === 'zomato'
+              ? 'Delivery Phase 1 uses daily totals only; Most Ordered Items requires itemised exports.'
+              : 'No paid itemised walk-in bills recorded for this date.',
           )
         : {
             status: 'available',
-            rankingRuleNote: '4 identical items on 1 bill = 4 units and 1 order. Refunded bills excluded.',
-            note: 'Item rankings work without recipe costs; margins show Cost missing until inventory/ is built.',
+            rankingRuleNote: '4 identical items on 1 bill = 4 units and 1 order. Daily delivery totals excluded.',
+            note: 'Item rankings use itemised walk-in bills; margins show Cost missing until inventory/ is built.',
             top: rankedItems.slice(0, 5),
             all: rankedItems,
             pairs: itemPairs,

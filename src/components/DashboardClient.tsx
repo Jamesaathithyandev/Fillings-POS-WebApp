@@ -36,9 +36,9 @@ function dayStatusBadge(status: DayStatus): { label: string; className: string }
 
 const NAV_MODULES = [
   { name: 'Dashboard', href: '/', active: true, state: 'Active' },
-  { name: 'Sales & Counter', href: '/sales', active: false, state: 'Ready' },
+  { name: 'Sales & Counter', href: '/sales', active: false, state: 'Approved' },
   { name: 'Menu', href: '/menu', active: false, state: 'Approved' },
-  { name: 'Delivery', active: false, state: 'Queued' },
+  { name: 'Delivery', href: '/delivery', active: false, state: 'Ready' },
   { name: 'Customers', active: false, state: 'Queued' },
   { name: 'Loyalty', active: false, state: 'Queued' },
   { name: 'Expenses', active: false, state: 'Queued' },
@@ -300,7 +300,8 @@ export default function DashboardClient({ initialData }: { initialData: Dashboar
                   {data.kpis.todayOrders === null ? '—' : data.kpis.todayOrders}
                 </div>
                 <div className="kpi-sub">
-                  MTD orders: {data.kpis.mtdOrders === null ? '—' : data.kpis.mtdOrders}
+                  {data.kpis.ordersNote ??
+                    `MTD orders: ${data.kpis.mtdOrders === null ? '—' : data.kpis.mtdOrders}`}
                 </div>
               </button>
 
@@ -310,7 +311,7 @@ export default function DashboardClient({ initialData }: { initialData: Dashboar
                 </div>
                 <div className="kpi-value">{formatInr(data.kpis.todayAvgBillPaise)}</div>
                 <div className="kpi-sub">
-                  MTD avg bill: {formatInr(data.kpis.mtdAvgBillPaise)}
+                  {data.kpis.avgBillNote ?? `MTD avg bill: ${formatInr(data.kpis.mtdAvgBillPaise)}`}
                 </div>
               </button>
             </section>
@@ -363,12 +364,14 @@ export default function DashboardClient({ initialData }: { initialData: Dashboar
                         : 0;
                     const statusText =
                       row.status === 'recorded'
-                        ? `${formatInr(row.netSalesPaise)} (${row.orders ?? 0})`
+                        ? `${formatInr(row.netSalesPaise)} (${row.orders ?? '—'})${row.sourceLabel ? ' · Reported' : ''}`
                         : row.status === 'confirmed_zero'
                           ? '₹0 (Confirmed zero)'
                           : row.status === 'closed'
                             ? 'Closed'
-                            : 'Missing report';
+                            : row.status === 'inactive'
+                              ? 'Inactive'
+                              : 'Missing report';
                     return (
                       <div key={row.channel} className="bar-row">
                         <span>{row.label}</span>
