@@ -10,15 +10,24 @@ import type {
   ExpensesWorkspacePayload,
 } from '@/backend/modules/expenses/service';
 
-const CATEGORIES: ExpenseCategory[] = [
-  'rent',
-  'utilities',
-  'wages',
-  'ingredients',
-  'packaging',
-  'ad_spend',
-  'other',
-];
+const CATEGORY_LABELS: Record<ExpenseCategory, string> = {
+  rent: 'Rent',
+  utilities: 'Utilities',
+  wages: 'Wages & Staff',
+  ingredients: 'Ingredients',
+  packaging: 'Packaging',
+  ad_spend: 'Ad Spend',
+  other: 'Other',
+};
+
+const METHOD_LABELS: Record<ExpensePaymentMethod, string> = {
+  upi: 'UPI',
+  cash: 'Cash',
+  bank_transfer: 'Bank Transfer',
+  card: 'Card',
+};
+
+const CATEGORIES: ExpenseCategory[] = ['ingredients', 'packaging', 'utilities', 'wages', 'rent', 'ad_spend', 'other'];
 const METHODS: ExpensePaymentMethod[] = ['upi', 'cash', 'bank_transfer', 'card'];
 
 export default function ExpensesClient({ initialData }: { initialData: ExpensesWorkspacePayload }) {
@@ -91,7 +100,7 @@ export default function ExpensesClient({ initialData }: { initialData: ExpensesW
     <AppShell
       activePath="/expenses"
       title="Expenses Register"
-      subtitle={`Monthly totals by category · Ad spend here feeds Growth & Reports · Total: ${formatInr(data.totalActivePaise)}`}
+      subtitle={`Monthly operating spend · Ad Spend automatically feeds Growth & Reports · Month Total: ${formatInr(data.totalActivePaise)}`}
       controls={
         <div className="control-group">
           <label htmlFor="exp-month">Month</label>
@@ -107,71 +116,77 @@ export default function ExpensesClient({ initialData }: { initialData: ExpensesW
         </div>
       }
     >
-      {data.note && <div className="empty-box">{data.note}</div>}
-      {errorMsg && <div className="empty-box" style={{ background: 'var(--danger-bg)', color: 'var(--danger)' }}>{errorMsg}</div>}
-      {statusMsg && <div className="empty-box" style={{ background: 'var(--ok-bg)', color: 'var(--ok)' }}>{statusMsg}</div>}
+      {data.note && <div className="alert-banner info">{data.note}</div>}
+      {errorMsg && <div role="alert" className="alert-banner danger">{errorMsg}</div>}
+      {statusMsg && <div role="status" className="alert-banner ok">{statusMsg}</div>}
 
-      <section className="kpi-grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))' }}>
-        <div className="kpi-card highlight">
-          <div className="kpi-label"><span>Month Total</span></div>
+      <section className="kpi-grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))' }}>
+        <div className="kpi-card hero-coral">
+          <div className="kpi-label"><span>Month Total ({month})</span></div>
           <div className="kpi-value">{formatInr(data.totalActivePaise)}</div>
+          <div className="kpi-sub">Active recorded expenses</div>
         </div>
         {data.categoryTotals.map((c) => (
           <div key={c.category} className="kpi-card">
-            <div className="kpi-label"><span style={{ textTransform: 'capitalize' }}>{c.category.replace('_', ' ')}</span></div>
-            <div className="kpi-value" style={{ fontSize: '1.25rem' }}>{formatInr(c.totalPaise)}</div>
+            <div className="kpi-label"><span>{CATEGORY_LABELS[c.category] ?? c.category}</span></div>
+            <div className="kpi-value" style={{ fontSize: '1.35rem' }}>{formatInr(c.totalPaise)}</div>
           </div>
         ))}
       </section>
 
       <form onSubmit={handleSubmit} className="panel">
         <div className="panel-header">
-          <h2 className="panel-title">{correcting ? 'Correct Expense (Voids Prior Row)' : 'Record Expense'}</h2>
+          <div>
+            <h2 className="panel-title">{correcting ? 'Correct Expense (Voids Prior Row)' : 'Record Expense'}</h2>
+            <p className="panel-sub">Log vendor bills, ingredients, packaging, utilities, wages, or ad spend</p>
+          </div>
           {correcting && (
             <button type="button" className="link-btn" onClick={() => setCorrecting(null)}>Cancel</button>
           )}
         </div>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: '10px' }}>
-          <div>
-            <label style={{ fontSize: '0.78rem', fontWeight: 600 }}>Date</label>
-            <input type="date" required value={businessDate} onChange={(e) => setBusinessDate(e.target.value)} style={{ width: '100%', padding: '7px 9px', borderRadius: 8, border: '1px solid var(--border)' }} />
+
+        <div className="form-grid">
+          <div className="field-group">
+            <label htmlFor="exp-date" className="field-label">Business Date</label>
+            <input id="exp-date" type="date" required value={businessDate} onChange={(e) => setBusinessDate(e.target.value)} className="field-input" />
           </div>
-          <div>
-            <label style={{ fontSize: '0.78rem', fontWeight: 600 }}>Category</label>
-            <select value={category} onChange={(e) => setCategory(e.target.value as ExpenseCategory)} style={{ width: '100%', padding: '7px 9px', borderRadius: 8, border: '1px solid var(--border)' }}>
-              {CATEGORIES.map((c) => <option key={c} value={c}>{c.replace('_', ' ')}</option>)}
+          <div className="field-group">
+            <label htmlFor="exp-cat" className="field-label">Category</label>
+            <select id="exp-cat" value={category} onChange={(e) => setCategory(e.target.value as ExpenseCategory)} className="field-select">
+              {CATEGORIES.map((c) => <option key={c} value={c}>{CATEGORY_LABELS[c]}</option>)}
             </select>
           </div>
-          <div>
-            <label style={{ fontSize: '0.78rem', fontWeight: 600 }}>Amount (₹)</label>
-            <input type="number" min="0" step="0.01" required value={amountRupees} onChange={(e) => setAmountRupees(e.target.value)} style={{ width: '100%', padding: '7px 9px', borderRadius: 8, border: '1px solid var(--border)' }} />
+          <div className="field-group">
+            <label htmlFor="exp-amt" className="field-label">Amount (₹)</label>
+            <input id="exp-amt" type="number" min="0" step="0.01" required placeholder="0.00" value={amountRupees} onChange={(e) => setAmountRupees(e.target.value)} className="field-input" />
           </div>
-          <div>
-            <label style={{ fontSize: '0.78rem', fontWeight: 600 }}>Payment Method</label>
-            <select value={paymentMethod} onChange={(e) => setPaymentMethod(e.target.value as ExpensePaymentMethod)} style={{ width: '100%', padding: '7px 9px', borderRadius: 8, border: '1px solid var(--border)' }}>
-              {METHODS.map((m) => <option key={m} value={m}>{m.replace('_', ' ')}</option>)}
+          <div className="field-group">
+            <label htmlFor="exp-method" className="field-label">Payment Method</label>
+            <select id="exp-method" value={paymentMethod} onChange={(e) => setPaymentMethod(e.target.value as ExpensePaymentMethod)} className="field-select">
+              {METHODS.map((m) => <option key={m} value={m}>{METHOD_LABELS[m]}</option>)}
             </select>
           </div>
-          <div>
-            <label style={{ fontSize: '0.78rem', fontWeight: 600 }}>Vendor / Notes</label>
-            <input type="text" value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Details" style={{ width: '100%', padding: '7px 9px', borderRadius: 8, border: '1px solid var(--border)' }} />
+          <div className="field-group">
+            <label htmlFor="exp-notes" className="field-label">Vendor / Details</label>
+            <input id="exp-notes" type="text" value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="e.g. Milk & beans supplier" className="field-input" />
           </div>
           {correcting && (
-            <div>
-              <label style={{ fontSize: '0.78rem', fontWeight: 600 }}>Correction Reason (required)</label>
-              <input type="text" required value={voidReason} onChange={(e) => setVoidReason(e.target.value)} style={{ width: '100%', padding: '7px 9px', borderRadius: 8, border: '1px solid var(--border)' }} />
+            <div className="field-group">
+              <label htmlFor="exp-void" className="field-label">Correction Reason (required)</label>
+              <input id="exp-void" type="text" required value={voidReason} onChange={(e) => setVoidReason(e.target.value)} className="field-input" />
             </div>
           )}
         </div>
-        <div style={{ marginTop: 12, display: 'flex', justifyContent: 'flex-end' }}>
-          <button type="submit" disabled={busy || !data.migrationApplied} style={{ border: 0, background: 'var(--accent)', color: '#fff', borderRadius: 8, padding: '8px 14px', fontWeight: 600 }}>
+
+        <div style={{ marginTop: 14, display: 'flex', justifyContent: 'flex-end' }}>
+          <button type="submit" className="btn-primary" disabled={busy || !data.migrationApplied}>
             {busy ? 'Saving…' : correcting ? 'Save Correction' : 'Add Expense'}
           </button>
         </div>
       </form>
 
       <section className="panel">
-        <div className="panel-header"><h2 className="panel-title">Expenses in {month}</h2></div>
+        <div className="panel-header"><h2 className="panel-title">Expenses Ledger ({month})</h2></div>
         {data.expenses.length === 0 ? (
           <div className="empty-box">No expenses recorded for {month}.</div>
         ) : (
@@ -182,7 +197,7 @@ export default function ExpensesClient({ initialData }: { initialData: ExpensesW
                   <th>Date</th>
                   <th>Category</th>
                   <th>Method</th>
-                  <th>Notes</th>
+                  <th>Details</th>
                   <th>Status</th>
                   <th className="num">Amount</th>
                   <th>Action</th>
@@ -191,17 +206,22 @@ export default function ExpensesClient({ initialData }: { initialData: ExpensesW
               <tbody>
                 {data.expenses.map((exp) => (
                   <tr key={exp.id} style={exp.isVoided ? { opacity: 0.55 } : undefined}>
-                    <td>{exp.businessDate}</td>
-                    <td style={{ textTransform: 'capitalize' }}>{exp.category.replace('_', ' ')}</td>
-                    <td style={{ textTransform: 'uppercase' }}>{exp.paymentMethod}</td>
+                    <td><strong>{exp.businessDate}</strong></td>
+                    <td>{CATEGORY_LABELS[exp.category] ?? exp.category}</td>
+                    <td>{METHOD_LABELS[exp.paymentMethod] ?? exp.paymentMethod}</td>
                     <td>{exp.notes || '—'}{exp.isVoided ? ` (Voided: ${exp.voidReason})` : ''}</td>
-                    <td>{exp.isVoided ? 'Voided' : exp.replacesExpenseId ? 'Corrected' : 'Active'}</td>
-                    <td className="num">{formatInr(exp.amountPaise)}</td>
+                    <td>
+                      <span className={`status-pill ${exp.isVoided ? 'pill-danger' : exp.replacesExpenseId ? 'pill-warn' : 'pill-ok'}`}>
+                        {exp.isVoided ? 'Voided' : exp.replacesExpenseId ? 'Corrected' : 'Active'}
+                      </span>
+                    </td>
+                    <td className="num"><strong>{formatInr(exp.amountPaise)}</strong></td>
                     <td>
                       {!exp.isVoided && (
                         <button
                           type="button"
                           className="link-btn"
+                          style={{ minHeight: 30, padding: '3px 10px' }}
                           onClick={() => {
                             setCorrecting(exp);
                             setBusinessDate(exp.businessDate);

@@ -1,23 +1,20 @@
 'use client';
 
-import WorkspaceNav from './WorkspaceNav';
-
 import { useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
+import AppShell, { formatInr } from '@/components/AppShell';
 import type {
   CustomerDirectoryPayload,
   CustomerHistoryPayload,
   CustomerProfile,
 } from '@/backend/modules/customers/types';
 
-function formatInr(paise: number | null): string {
-  if (paise === null) return '—';
-  const rupees = paise / 100;
-  return Number.isInteger(rupees)
-    ? `₹${rupees.toLocaleString('en-IN')}`
-    : `₹${rupees.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+function getInitials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return 'FC';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
 }
-
 
 export default function CustomersClient({ initialData }: { initialData: CustomerDirectoryPayload }) {
   const router = useRouter();
@@ -44,12 +41,6 @@ export default function CustomersClient({ initialData }: { initialData: Customer
     if (res.ok) {
       setData((await res.json()) as CustomerDirectoryPayload);
     }
-  }
-
-  async function handleLogout() {
-    await fetch('/api/auth/logout', { method: 'POST' });
-    router.replace('/login');
-    router.refresh();
   }
 
   async function handleCreateCustomer(e: FormEvent) {
@@ -107,249 +98,210 @@ export default function CustomersClient({ initialData }: { initialData: Customer
   }
 
   return (
-    <div className="app-shell">
-      <WorkspaceNav activePath="/customers" />
-
-      <div className="main-column">
-        <header className="topbar">
-          <div className="topbar-title">
-            <h1>Walk-in Customers</h1>
-            <p>Directory, visit days, and purchase history (loyalty &amp; messaging queued)</p>
+    <AppShell
+      activePath="/customers"
+      title="Walk-in Customers"
+      subtitle="Customer directory, visit days, loyalty balance, and full bill history"
+      controls={
+        <>
+          <div className="control-group">
+            <label htmlFor="cust-search">Search</label>
+            <input
+              id="cust-search"
+              type="search"
+              placeholder="Name or phone…"
+              value={search}
+              onChange={(e) => {
+                setSearch(e.target.value);
+                refreshDirectory(e.target.value);
+              }}
+            />
           </div>
 
-          <div className="topbar-controls">
-            <div className="control-group">
-              <label htmlFor="cust-search">Search</label>
-              <input
-                id="cust-search"
-                type="search"
-                placeholder="Name or phone…"
-                value={search}
-                onChange={(e) => {
-                  setSearch(e.target.value);
-                  refreshDirectory(e.target.value);
-                }}
-              />
+          <button
+            type="button"
+            className="btn-primary"
+            disabled={!data.migrationApplied}
+            onClick={() => {
+              setShowAdd((p) => !p);
+              setDuplicateProfile(null);
+            }}
+          >
+            + New Customer
+          </button>
+        </>
+      }
+    >
+      {data.note && <div className="alert-banner info">{data.note}</div>}
+      {errorMsg && (
+        <div role="alert" className="alert-banner danger">
+          {errorMsg}
+          {duplicateProfile && (
+            <div style={{ marginTop: 8 }}>
+              Existing profile: <strong>{duplicateProfile.name}</strong> ({duplicateProfile.phoneDisplay}){' '}
+              <button
+                type="button"
+                className="link-btn"
+                style={{ minHeight: 30, padding: '2px 10px' }}
+                onClick={() => openHistory(duplicateProfile.id)}
+              >
+                View History
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+      {statusMsg && <div role="status" className="alert-banner ok">{statusMsg}</div>}
+
+      <div className="workspace-grid">
+        <div className="primary-stack">
+          {showAdd && (
+            <form onSubmit={handleCreateCustomer} className="panel" aria-label="New customer form">
+              <div className="panel-header">
+                <h2 className="panel-title">Add Walk-in Customer</h2>
+                <button type="button" className="link-btn" onClick={() => setShowAdd(false)}>Cancel</button>
+              </div>
+              <div className="form-grid">
+                <div className="field-group">
+                  <label htmlFor="cust-name" className="field-label">Customer Name</label>
+                  <input id="cust-name" type="text" required value={name} onChange={(e) => setName(e.target.value)} className="field-input" />
+                </div>
+                <div className="field-group">
+                  <label htmlFor="cust-phone" className="field-label">Mobile Number (10 digits)</label>
+                  <input id="cust-phone" type="tel" inputMode="numeric" required placeholder="+91 98765 43210" value={phone} onChange={(e) => setPhone(e.target.value)} className="field-input" />
+                </div>
+                <div className="field-group">
+                  <label htmlFor="cust-notes" className="field-label">Private Notes (optional)</label>
+                  <input id="cust-notes" type="text" value={notes} onChange={(e) => setNotes(e.target.value)} className="field-input" />
+                </div>
+              </div>
+              <div style={{ marginTop: 14, display: 'flex', justifyContent: 'flex-end' }}>
+                <button type="submit" className="btn-primary" disabled={busy}>
+                  {busy ? 'Saving…' : 'Save Customer'}
+                </button>
+              </div>
+            </form>
+          )}
+
+          <section className="panel" aria-label="Customer directory">
+            <div className="panel-header">
+              <div>
+                <h2 className="panel-title">Walk-in Directory ({data.customers.length})</h2>
+                <p className="panel-sub">Select any customer to inspect visit history and loyalty points</p>
+              </div>
             </div>
 
-            <button
-              type="button"
-              disabled={!data.migrationApplied}
-              onClick={() => {
-                setShowAdd((p) => !p);
-                setDuplicateProfile(null);
-              }}
-              style={{
-                border: 0,
-                background: 'var(--accent)',
-                color: '#fff',
-                borderRadius: '8px',
-                padding: '6px 12px',
-                fontSize: '0.82rem',
-                fontWeight: 600,
-                cursor: 'pointer',
-              }}
-            >
-              + New Customer
-            </button>
+            {data.customers.length === 0 ? (
+              <div className="empty-box">
+                No customer profiles yet. Add a customer here or directly while finishing a bill on Counter Billing.
+              </div>
+            ) : (
+              <div className="table-wrapper" tabIndex={0} role="region" aria-label="Customer directory table">
+                <table className="data-table">
+                  <thead>
+                    <tr>
+                      <th>Customer</th>
+                      <th>Phone</th>
+                      <th className="num">Visit Days</th>
+                      <th className="num">Paid Bills</th>
+                      <th className="num">Total Spend</th>
+                      <th>Last Visit</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {data.customers.map((c) => (
+                      <tr key={c.id} className="clickable" onClick={() => openHistory(c.id)}>
+                        <td>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                            <span
+                              style={{
+                                width: 32,
+                                height: 32,
+                                borderRadius: 999,
+                                background: 'var(--accent-soft)',
+                                color: 'var(--accent-deep)',
+                                fontWeight: 800,
+                                fontSize: '0.76rem',
+                                display: 'inline-grid',
+                                placeItems: 'center',
+                                flexShrink: 0,
+                              }}
+                            >
+                              {getInitials(c.name)}
+                            </span>
+                            <div>
+                              <strong>{c.name}</strong>
+                              <div className="field-hint">{c.loyaltyBalance ?? 0} pts</div>
+                            </div>
+                          </div>
+                        </td>
+                        <td>{c.phoneDisplay}</td>
+                        <td className="num">{c.visitDays}</td>
+                        <td className="num">{c.linkedBills}</td>
+                        <td className="num"><strong>{formatInr(c.totalSpendPaise)}</strong></td>
+                        <td>{c.lastVisitDate ?? '—'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+        </div>
 
-            <button type="button" className="link-btn" onClick={handleLogout}>
-              Sign out
-            </button>
-          </div>
-        </header>
+        <aside className="context-rail" aria-label="Customer purchase history">
+          <section className="panel">
+            <div className="panel-header">
+              <div>
+                <h2 className="panel-title">
+                  {history ? history.customer.name : 'Purchase History'}
+                </h2>
+                <p className="panel-sub">
+                  {history
+                    ? `${history.customer.phoneDisplay} · ${history.customer.visitDays} visit(s), ${history.customer.linkedBills} bill(s) · ${history.loyalty.pointsBalance} pts`
+                    : 'Select any customer row'}
+                </p>
+              </div>
+            </div>
 
-        <main className="workspace-grid">
-          <div className="primary-stack">
-            {data.note && <div className="empty-box">{data.note}</div>}
-            {errorMsg && (
-              <div
-                role="alert"
-                style={{
-                  background: 'var(--danger-bg)',
-                  color: 'var(--danger)',
-                  padding: '10px 14px',
-                  borderRadius: '10px',
-                  fontSize: '0.84rem',
-                }}
-              >
-                {errorMsg}
-                {duplicateProfile && (
-                  <div style={{ marginTop: 6 }}>
-                    Existing profile: <strong>{duplicateProfile.name}</strong> ({duplicateProfile.phoneDisplay}){' '}
-                    <button
-                      type="button"
-                      className="link-btn"
-                      onClick={() => openHistory(duplicateProfile.id)}
-                    >
-                      View History
-                    </button>
+            {!history ? (
+              <div className="empty-box">Click a customer in the directory to view linked bills and loyalty activity.</div>
+            ) : history.bills.length === 0 ? (
+              <div className="empty-box">No linked bills recorded for this customer yet.</div>
+            ) : (
+              <div className="attention-list">
+                {history.bills.map((b) => (
+                  <div key={b.id} className="attention-item">
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                      <strong>{b.billNumber}</strong>
+                      <span className={`status-pill ${b.status === 'paid' ? 'pill-ok' : 'pill-warn'}`}>
+                        {b.status === 'paid' ? 'Paid' : 'Refunded'}
+                      </span>
+                    </div>
+                    <div className="attention-item-detail" style={{ marginTop: 4 }}>
+                      {b.businessDate} · {b.paymentTender.toUpperCase()} · <strong>{formatInr(b.totalPaise)}</strong>
+                    </div>
+                    <div className="attention-item-detail" style={{ marginTop: 4 }}>
+                      {b.items.map((i) => `${i.quantity}× ${i.itemName}`).join(', ')}
+                    </div>
+                  </div>
+                ))}
+                {history.loyalty.ledger.length > 0 && (
+                  <div style={{ marginTop: 8 }}>
+                    <strong style={{ fontSize: '0.84rem' }}>Loyalty Activity ({history.loyalty.pointsBalance} pts)</strong>
+                    {history.loyalty.ledger.map((l) => (
+                      <div key={l.id} className="metric-row" style={{ fontSize: '0.78rem' }}>
+                        <span>{l.note || l.entryType}</span>
+                        <strong>{l.pointsDelta >= 0 ? `+${l.pointsDelta}` : l.pointsDelta} pts</strong>
+                      </div>
+                    ))}
                   </div>
                 )}
               </div>
             )}
-            {statusMsg && (
-              <div
-                role="status"
-                style={{
-                  background: 'var(--ok-bg)',
-                  color: 'var(--ok)',
-                  padding: '10px 14px',
-                  borderRadius: '10px',
-                  fontSize: '0.84rem',
-                }}
-              >
-                {statusMsg}
-              </div>
-            )}
-
-            {showAdd && (
-              <form onSubmit={handleCreateCustomer} className="panel" aria-label="New customer form">
-                <div className="panel-header">
-                  <h2 className="panel-title">Add Walk-in Customer</h2>
-                  <button type="button" className="link-btn" onClick={() => setShowAdd(false)}>
-                    Cancel
-                  </button>
-                </div>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '10px' }}>
-                  <div>
-                    <label style={{ fontSize: '0.78rem', fontWeight: 600 }}>Name</label>
-                    <input
-                      type="text"
-                      required
-                      value={name}
-                      onChange={(e) => setName(e.target.value)}
-                      style={{ width: '100%', padding: '8px 10px', borderRadius: '8px', border: '1px solid var(--border)' }}
-                    />
-                  </div>
-                  <div>
-                    <label style={{ fontSize: '0.78rem', fontWeight: 600 }}>Mobile Number (10 digits)</label>
-                    <input
-                      type="tel"
-                      required
-                      placeholder="+91 98765 43210"
-                      value={phone}
-                      onChange={(e) => setPhone(e.target.value)}
-                      style={{ width: '100%', padding: '8px 10px', borderRadius: '8px', border: '1px solid var(--border)' }}
-                    />
-                  </div>
-                  <div>
-                    <label style={{ fontSize: '0.78rem', fontWeight: 600 }}>Notes (optional)</label>
-                    <input
-                      type="text"
-                      value={notes}
-                      onChange={(e) => setNotes(e.target.value)}
-                      style={{ width: '100%', padding: '8px 10px', borderRadius: '8px', border: '1px solid var(--border)' }}
-                    />
-                  </div>
-                </div>
-                <div style={{ marginTop: '12px', display: 'flex', justifyContent: 'flex-end' }}>
-                  <button
-                    type="submit"
-                    disabled={busy}
-                    style={{ border: 0, background: 'var(--accent)', color: '#fff', borderRadius: '8px', padding: '8px 14px', fontWeight: 600 }}
-                  >
-                    {busy ? 'Saving…' : 'Save Customer'}
-                  </button>
-                </div>
-              </form>
-            )}
-
-            <section className="panel" aria-label="Customer directory">
-              <div className="panel-header">
-                <div>
-                  <h2 className="panel-title">Walk-in Directory ({data.customers.length})</h2>
-                  <p className="panel-sub">Click a customer to inspect visit days and full purchase history</p>
-                </div>
-              </div>
-
-              {data.customers.length === 0 ? (
-                <div className="empty-box">No customer profiles yet. Add one here or during checkout on /sales.</div>
-              ) : (
-                <div className="table-wrapper" tabIndex={0} role="region" aria-label="Customer directory table">
-                  <table className="data-table">
-                    <thead>
-                      <tr>
-                        <th>Name</th>
-                        <th>Phone</th>
-                        <th className="num">Visit Days</th>
-                        <th className="num">Paid Bills</th>
-                        <th className="num">Total Spend</th>
-                        <th>Last Visit</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {data.customers.map((c) => (
-                        <tr key={c.id} className="clickable" onClick={() => openHistory(c.id)}>
-                          <td><strong>{c.name}</strong></td>
-                          <td>{c.phoneDisplay}</td>
-                          <td className="num">{c.visitDays}</td>
-                          <td className="num">{c.linkedBills}</td>
-                          <td className="num">{formatInr(c.totalSpendPaise)}</td>
-                          <td>{c.lastVisitDate ?? '—'}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </section>
-          </div>
-
-          <aside className="context-rail" aria-label="Customer purchase history">
-            <section className="panel">
-              <div className="panel-header">
-                <div>
-                  <h2 className="panel-title">
-                    {history ? history.customer.name : 'Purchase History'}
-                  </h2>
-                  <p className="panel-sub">
-                    {history
-                      ? `${history.customer.phoneDisplay} · ${history.customer.visitDays} visit day(s), ${history.customer.linkedBills} paid bill(s) · ${history.loyalty.pointsBalance} pts`
-                      : 'Select any customer row'}
-                  </p>
-                </div>
-              </div>
-
-              {!history ? (
-                <div className="empty-box">Click a customer in the directory to view linked bills (including refunded bills).</div>
-              ) : history.bills.length === 0 ? (
-                <div className="empty-box">No linked bills recorded for this customer yet.</div>
-              ) : (
-                <div className="attention-list">
-                  {history.bills.map((b) => (
-                    <div key={b.id} className="attention-item">
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                        <strong>{b.billNumber}</strong>
-                        <span className={`status-pill ${b.status === 'paid' ? 'pill-ok' : 'pill-warn'}`}>
-                          {b.status === 'paid' ? 'Paid' : 'Refunded'}
-                        </span>
-                      </div>
-                      <div className="attention-item-detail" style={{ marginTop: 4 }}>
-                        {b.businessDate} · {b.paymentTender.toUpperCase()} · <strong>{formatInr(b.totalPaise)}</strong>
-                      </div>
-                      <div className="attention-item-detail" style={{ marginTop: 4 }}>
-                        {b.items.map((i) => `${i.quantity}× ${i.itemName}`).join(', ')}
-                      </div>
-                    </div>
-                  ))}
-                  {history.loyalty.ledger.length > 0 && (
-                    <div style={{ marginTop: 8 }}>
-                      <strong style={{ fontSize: '0.84rem' }}>Loyalty Activity ({history.loyalty.pointsBalance} pts)</strong>
-                      {history.loyalty.ledger.map((l) => (
-                        <div key={l.id} className="metric-row" style={{ fontSize: '0.78rem' }}>
-                          <span>{l.note || l.entryType}</span>
-                          <strong>{l.pointsDelta >= 0 ? `+${l.pointsDelta}` : l.pointsDelta} pts</strong>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              )}
-            </section>
-          </aside>
-        </main>
+          </section>
+        </aside>
       </div>
-    </div>
+    </AppShell>
   );
 }

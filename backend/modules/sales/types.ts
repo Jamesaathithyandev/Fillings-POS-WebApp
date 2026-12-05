@@ -1,5 +1,6 @@
 import type { LoyaltySettings } from '../loyalty/types';
 import type { MenuAddon, MenuCategory, MenuItemView } from '../menu/types';
+import type { ReceiptSettings } from '../receipt/types';
 
 export type PaymentTender = 'cash' | 'upi';
 export type BillStatus = 'paid' | 'refunded';
@@ -127,6 +128,7 @@ export interface SalesWorkspacePayload {
   dayStatus: WalkInDayStatus;
   customersAvailable: boolean;
   loyaltySettings: LoyaltySettings;
+  receiptSettings: ReceiptSettings;
   categories: MenuCategory[];
   addons: MenuAddon[];
   menuItems: MenuItemView[];

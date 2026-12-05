@@ -24,12 +24,13 @@ export default function ReportsClient({ initialData }: { initialData: ReportsPay
   }
 
   const exportUrl = `/api/reports/export.csv?from=${encodeURIComponent(fromDate)}&to=${encodeURIComponent(toDate)}&channel=${encodeURIComponent(channel)}`;
+  const p = data.profitEstimate;
 
   return (
     <AppShell
       activePath="/reports"
       title="Reports & Operating Profit"
-      subtitle="Daily & monthly sales register, CSV export, and estimated operating profit"
+      subtitle="Daily sales register, CSV spreadsheet export, and estimated monthly operating profit"
       controls={
         <>
           <div className="control-group">
@@ -49,31 +50,56 @@ export default function ReportsClient({ initialData }: { initialData: ReportsPay
               <option value="swiggy">Swiggy</option>
             </select>
           </div>
-          <a href={exportUrl} className="link-btn" style={{ textDecoration: 'none' }}>Export CSV</a>
+          <a href={exportUrl} className="btn-primary">Export CSV</a>
         </>
       }
     >
-      {data.note && <div className="empty-box">{data.note}</div>}
+      {data.note && <div className="alert-banner info">{data.note}</div>}
+
+      <section className="kpi-grid">
+        <div className="kpi-card">
+          <div className="kpi-label"><span>Walk-in Net Sales</span></div>
+          <div className="kpi-value">{formatInr(p.walkInNetSalesPaise)}</div>
+          <div className="kpi-sub">After full refunds</div>
+        </div>
+        <div className="kpi-card">
+          <div className="kpi-label"><span>Reported Delivery</span></div>
+          <div className="kpi-value">{formatInr(p.reportedDeliverySalesPaise)}</div>
+          <div className="kpi-sub">Zomato &amp; Swiggy reported</div>
+        </div>
+        <div className="kpi-card">
+          <div className="kpi-label"><span>Total Operating Costs</span></div>
+          <div className="kpi-value">{formatInr(p.cogsPaise + p.adSpendPaise + p.otherOperatingExpensesPaise)}</div>
+          <div className="kpi-sub">COGS, ad spend &amp; expenses</div>
+        </div>
+        <div className="kpi-card hero-teal">
+          <div className="kpi-label"><span>Estimated Operating Profit</span></div>
+          <div className="kpi-value">{formatInr(p.estimatedOperatingProfitPaise)}</div>
+          <div className="kpi-sub">{p.operatingMarginPct !== null ? `${p.operatingMarginPct}% operating margin` : 'Margin unavailable'}</div>
+        </div>
+      </section>
 
       <section className="panel">
         <div className="panel-header">
           <div>
-            <h2 className="panel-title">Estimated Monthly Operating Profit ({data.profitEstimate.month})</h2>
-            <p className="panel-sub">{data.profitEstimate.cogsBasis}</p>
+            <h2 className="panel-title">Estimated Monthly Operating Profit ({p.month})</h2>
+            <p className="panel-sub">{p.cogsBasis}</p>
           </div>
         </div>
-        <div className="metric-row"><span>Walk-in Net Sales (after refunds)</span><strong>{formatInr(data.profitEstimate.walkInNetSalesPaise)}</strong></div>
-        <div className="metric-row"><span>Reported Delivery Sales (unreconciled)</span><strong>{formatInr(data.profitEstimate.reportedDeliverySalesPaise)}</strong></div>
-        <div className="metric-row"><span>COGS ({data.profitEstimate.cogsBasis})</span><strong>{formatInr(data.profitEstimate.cogsPaise)}</strong></div>
-        <div className="metric-row"><span>Ad Spend (from Expenses)</span><strong>{formatInr(data.profitEstimate.adSpendPaise)}</strong></div>
-        <div className="metric-row"><span>Other Operating Expenses</span><strong>{formatInr(data.profitEstimate.otherOperatingExpensesPaise)}</strong></div>
-        <div className="metric-row" style={{ fontSize: '1rem' }}>
+        <div className="metric-row"><span>Walk-in Net Sales (after refunds)</span><strong>{formatInr(p.walkInNetSalesPaise)}</strong></div>
+        <div className="metric-row"><span>Reported Delivery Sales (unreconciled)</span><strong>{formatInr(p.reportedDeliverySalesPaise)}</strong></div>
+        <div className="metric-row"><span>COGS ({p.cogsBasis})</span><strong>−{formatInr(p.cogsPaise)}</strong></div>
+        <div className="metric-row"><span>Ad Spend (from Expenses)</span><strong>−{formatInr(p.adSpendPaise)}</strong></div>
+        <div className="metric-row"><span>Other Operating Expenses</span><strong>−{formatInr(p.otherOperatingExpensesPaise)}</strong></div>
+        <div className="metric-row" style={{ fontSize: '1.05rem', paddingTop: 12 }}>
           <strong>Estimated Operating Profit</strong>
-          <strong>{formatInr(data.profitEstimate.estimatedOperatingProfitPaise)} {data.profitEstimate.operatingMarginPct !== null ? `(${data.profitEstimate.operatingMarginPct}%)` : ''}</strong>
+          <strong style={{ color: 'var(--teal)' }}>
+            {formatInr(p.estimatedOperatingProfitPaise)} {p.operatingMarginPct !== null ? `(${p.operatingMarginPct}%)` : ''}
+          </strong>
         </div>
-        <div style={{ marginTop: 10, fontSize: '0.78rem', color: 'var(--ink-muted)' }}>
-          <div><strong>Included:</strong> {data.profitEstimate.included.join(' · ')}</div>
-          <div><strong>Missing / Not included:</strong> {data.profitEstimate.missing.join(' · ')}</div>
+        <div style={{ marginTop: 12, padding: '10px 12px', background: 'var(--surface-muted)', borderRadius: 10, fontSize: '0.78rem', color: 'var(--ink-muted)' }}>
+          <div><strong>Included:</strong> {p.included.join(' · ')}</div>
+          <div style={{ marginTop: 2 }}><strong>Not included:</strong> {p.missing.join(' · ')}</div>
         </div>
       </section>
 
@@ -103,7 +129,7 @@ export default function ReportsClient({ initialData }: { initialData: ReportsPay
                     <td className="num">{r.walkInOrders}</td>
                     <td className="num">{formatInr(r.walkInRefundsPaise)}</td>
                     <td className="num">{formatInr(r.zomatoReportedPaise)}</td>
-                    <td className="num">{formatInr(r.swiggyReportedPaise)}</td>
+                    <td className="num">{r.swiggyReportedPaise === null ? '—' : formatInr(r.swiggyReportedPaise)}</td>
                     <td className="num"><strong>{formatInr(r.totalRecordedPaise)}</strong></td>
                   </tr>
                 ))}

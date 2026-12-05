@@ -1,9 +1,8 @@
 'use client';
 
-import WorkspaceNav from './WorkspaceNav';
-
 import { useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
+import AppShell from '@/components/AppShell';
 import type {
   AvailabilityMode,
   MenuItemType,
@@ -45,7 +44,6 @@ interface ComboDraft {
   quantity: number;
 }
 
-
 export default function MenuClient({ initialData }: { initialData: MenuPayload }) {
   const router = useRouter();
   const [data, setData] = useState<MenuPayload>(initialData);
@@ -56,13 +54,11 @@ export default function MenuClient({ initialData }: { initialData: MenuPayload }
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  // Category & Add-on quick forms
   const [panelMode, setPanelMode] = useState<'none' | 'item' | 'category' | 'addon'>('none');
   const [catName, setCatName] = useState('');
   const [addonName, setAddonName] = useState('');
   const [addonRupees, setAddonRupees] = useState('0');
 
-  // Item editor state
   const [editingId, setEditingId] = useState<string | undefined>(undefined);
   const [itemName, setItemName] = useState('');
   const [itemCategoryId, setItemCategoryId] = useState(initialData.categories[0]?.id ?? '');
@@ -88,12 +84,6 @@ export default function MenuClient({ initialData }: { initialData: MenuPayload }
       const json = (await res.json()) as MenuPayload;
       setData(json);
     }
-  }
-
-  async function handleLogout() {
-    await fetch('/api/auth/logout', { method: 'POST' });
-    router.replace('/login');
-    router.refresh();
   }
 
   function openNewItem() {
@@ -307,7 +297,7 @@ export default function MenuClient({ initialData }: { initialData: MenuPayload }
       });
       const body = (await res.json().catch(() => ({}))) as { error?: string };
       if (!res.ok) throw new Error(body.error || 'Photo upload failed (previous photo kept).');
-      setStatusMessage('Photo uploaded to private storage.');
+      setStatusMessage('Photo uploaded successfully.');
       await refreshMenu();
     } catch (err) {
       setErrorMessage(err instanceof Error ? err.message : 'Photo upload failed.');
@@ -333,654 +323,415 @@ export default function MenuClient({ initialData }: { initialData: MenuPayload }
   });
 
   return (
-    <div className="app-shell">
-      <WorkspaceNav activePath="/menu" />
-
-      <div className="main-column">
-        <header className="topbar">
-          <div className="topbar-title">
-            <h1>Menu Management</h1>
-            <p>
-              Categories, channel prices (INR), sizes, add-ons, combos, and availability ·{' '}
-              {data.storageConfigured ? 'Private photo storage ready' : 'Photo storage unconfigured'}
-            </p>
+    <AppShell
+      activePath="/menu"
+      title="Menu Management"
+      subtitle={`Categories, channel prices (INR), sizes, add-ons, combos, and availability · ${activeCategories.length} categories`}
+      controls={
+        <>
+          <div className="control-group">
+            <label htmlFor="menu-search">Search</label>
+            <input
+              id="menu-search"
+              type="search"
+              placeholder="Item or alias…"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
           </div>
 
-          <div className="topbar-controls">
-            <div className="control-group">
-              <label htmlFor="menu-search">Search</label>
-              <input
-                id="menu-search"
-                type="search"
-                placeholder="Item or alias…"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-              />
-            </div>
+          <button
+            type="button"
+            className={showArchived ? 'btn-teal' : 'btn-secondary'}
+            onClick={() => setShowArchived((prev) => !prev)}
+          >
+            {showArchived ? 'Showing Archived' : 'Show Archived'}
+          </button>
 
-            <button
-              type="button"
-              className="link-btn"
-              onClick={() => setShowArchived((prev) => !prev)}
-            >
-              {showArchived ? 'Showing Archived' : 'Show Archived'}
-            </button>
+          <button type="button" className="btn-secondary" onClick={() => setPanelMode('category')}>
+            + Category
+          </button>
 
-            <button type="button" className="link-btn" onClick={() => setPanelMode('category')}>
-              + Category
-            </button>
+          <button type="button" className="btn-secondary" onClick={() => setPanelMode('addon')}>
+            + Add-on
+          </button>
 
-            <button type="button" className="link-btn" onClick={() => setPanelMode('addon')}>
-              + Add-on
-            </button>
+          <button
+            type="button"
+            className="btn-primary"
+            onClick={openNewItem}
+            disabled={!data.migrationApplied || activeCategories.length === 0}
+          >
+            + New Item
+          </button>
+        </>
+      }
+    >
+      {data.note && <div className="alert-banner info">{data.note}</div>}
+      {errorMessage && <div role="alert" className="alert-banner danger">{errorMessage}</div>}
+      {statusMessage && <div role="status" className="alert-banner ok">{statusMessage}</div>}
 
-            <button
-              type="button"
-              onClick={openNewItem}
-              disabled={!data.migrationApplied || activeCategories.length === 0}
-              style={{
-                border: 0,
-                background: 'var(--accent)',
-                color: '#fff',
-                borderRadius: '8px',
-                padding: '6px 12px',
-                fontSize: '0.82rem',
-                fontWeight: 600,
-                cursor: 'pointer',
-              }}
-            >
-              + New Item
-            </button>
+      <div className="pos-cat-strip">
+        <button
+          type="button"
+          className={`pos-cat-pill${categoryFilter === 'all' ? ' active' : ''}`}
+          onClick={() => setCategoryFilter('all')}
+        >
+          All Categories ({data.items.filter((i) => (showArchived ? i.isArchived : !i.isArchived)).length})
+        </button>
+        {activeCategories.map((cat) => (
+          <button
+            key={cat.id}
+            type="button"
+            className={`pos-cat-pill${categoryFilter === cat.id ? ' active' : ''}`}
+            onClick={() => setCategoryFilter(cat.id)}
+          >
+            {cat.name}
+          </button>
+        ))}
+      </div>
 
-            <button type="button" className="link-btn" onClick={handleLogout}>
-              Sign out
-            </button>
+      {panelMode === 'category' && (
+        <form onSubmit={handleSaveCategory} className="panel" style={{ maxWidth: 460 }}>
+          <div className="panel-header">
+            <h2 className="panel-title">New Category</h2>
+            <button type="button" className="link-btn" onClick={() => setPanelMode('none')}>Cancel</button>
           </div>
-        </header>
+          <div style={{ display: 'flex', gap: 10 }}>
+            <input
+              type="text"
+              required
+              placeholder="e.g. Cold Coffee"
+              value={catName}
+              onChange={(e) => setCatName(e.target.value)}
+              className="field-input"
+              style={{ flex: 1 }}
+            />
+            <button type="submit" className="btn-primary" disabled={busy}>Save</button>
+          </div>
+        </form>
+      )}
 
-        <main style={{ padding: '20px 24px 36px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
-          {data.note && (
-            <div className="empty-box" role="status">
-              {data.note}
-            </div>
-          )}
-          {errorMessage && (
-            <div
-              role="alert"
-              style={{
-                background: 'var(--danger-bg)',
-                color: 'var(--danger)',
-                padding: '10px 14px',
-                borderRadius: '10px',
-                fontSize: '0.84rem',
-              }}
-            >
-              {errorMessage}
-            </div>
-          )}
-          {statusMessage && (
-            <div
-              role="status"
-              style={{
-                background: 'var(--ok-bg)',
-                color: 'var(--ok)',
-                padding: '10px 14px',
-                borderRadius: '10px',
-                fontSize: '0.84rem',
-              }}
-            >
-              {statusMessage}
-            </div>
-          )}
+      {panelMode === 'addon' && (
+        <form onSubmit={handleSaveAddon} className="panel" style={{ maxWidth: 540 }}>
+          <div className="panel-header">
+            <h2 className="panel-title">New Reusable Add-on</h2>
+            <button type="button" className="link-btn" onClick={() => setPanelMode('none')}>Cancel</button>
+          </div>
+          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+            <input
+              type="text"
+              required
+              placeholder="e.g. Oat Milk"
+              value={addonName}
+              onChange={(e) => setAddonName(e.target.value)}
+              className="field-input"
+              style={{ flex: 1, minWidth: 180 }}
+            />
+            <input
+              type="number"
+              min="0"
+              step="0.01"
+              required
+              placeholder="Price ₹"
+              value={addonRupees}
+              onChange={(e) => setAddonRupees(e.target.value)}
+              className="field-input"
+              style={{ width: 120 }}
+            />
+            <button type="submit" className="btn-primary" disabled={busy}>Save</button>
+          </div>
+        </form>
+      )}
 
-          {/* Category filter pills */}
-          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-            <button
-              type="button"
-              className={`link-btn`}
-              style={
-                categoryFilter === 'all'
-                  ? { background: 'var(--accent-soft)', color: 'var(--accent-deep)', borderColor: 'var(--accent)' }
-                  : undefined
-              }
-              onClick={() => setCategoryFilter('all')}
-            >
-              All Categories ({data.items.filter((i) => (showArchived ? i.isArchived : !i.isArchived)).length})
-            </button>
-            {activeCategories.map((cat) => (
+      {panelMode === 'item' && (
+        <form onSubmit={handleSaveItem} className="panel">
+          <div className="panel-header">
+            <h2 className="panel-title">{editingId ? 'Edit Menu Item' : 'Create Menu Item'}</h2>
+            <button type="button" className="link-btn" onClick={() => setPanelMode('none')}>Cancel</button>
+          </div>
+
+          <div className="form-grid">
+            <div className="field-group">
+              <label className="field-label">Item Name</label>
+              <input type="text" required value={itemName} onChange={(e) => setItemName(e.target.value)} className="field-input" />
+            </div>
+            <div className="field-group">
+              <label className="field-label">Category</label>
+              <select value={itemCategoryId} onChange={(e) => setItemCategoryId(e.target.value)} className="field-select">
+                {activeCategories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+              </select>
+            </div>
+            <div className="field-group">
+              <label className="field-label">Type</label>
+              <select value={itemType} onChange={(e) => setItemType(e.target.value as MenuItemType)} className="field-select">
+                <option value="standard">Standard Item</option>
+                <option value="combo">Combo</option>
+              </select>
+            </div>
+            <div className="field-group">
+              <label className="field-label">Walk-in Price (₹)</label>
+              <input type="number" min="0" step="0.01" required value={walkInRupees} onChange={(e) => setWalkInRupees(e.target.value)} className="field-input" />
+            </div>
+            <div className="field-group">
+              <label className="field-label">Swiggy Price (₹ · blank = unset)</label>
+              <input type="number" min="0" step="0.01" placeholder="Unset" value={swiggyRupees} onChange={(e) => setSwiggyRupees(e.target.value)} className="field-input" />
+            </div>
+            <div className="field-group">
+              <label className="field-label">Zomato Price (₹ · blank = unset)</label>
+              <input type="number" min="0" step="0.01" placeholder="Unset" value={zomatoRupees} onChange={(e) => setZomatoRupees(e.target.value)} className="field-input" />
+            </div>
+            <div className="field-group">
+              <label className="field-label">Swiggy Alias</label>
+              <input type="text" value={swiggyAlias} onChange={(e) => setSwiggyAlias(e.target.value)} className="field-input" />
+            </div>
+            <div className="field-group">
+              <label className="field-label">Zomato Alias</label>
+              <input type="text" value={zomatoAlias} onChange={(e) => setZomatoAlias(e.target.value)} className="field-input" />
+            </div>
+          </div>
+
+          <div style={{ marginTop: 16 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <strong style={{ fontSize: '0.84rem' }}>Sizes (override item price when set)</strong>
               <button
-                key={cat.id}
                 type="button"
                 className="link-btn"
-                style={
-                  categoryFilter === cat.id
-                    ? { background: 'var(--accent-soft)', color: 'var(--accent-deep)', borderColor: 'var(--accent)' }
-                    : undefined
-                }
-                onClick={() => setCategoryFilter(cat.id)}
+                onClick={() => setSizes((prev) => [...prev, { label: '', walkInRupees, swiggyRupees: '', zomatoRupees: '' }])}
               >
-                {cat.name}
+                + Add Size
               </button>
+            </div>
+            {sizes.map((s, idx) => (
+              <div key={idx} style={{ display: 'flex', gap: 8, marginTop: 8, flexWrap: 'wrap' }}>
+                <input type="text" placeholder="Label (e.g. Large)" value={s.label} onChange={(e) => setSizes((prev) => prev.map((row, i) => (i === idx ? { ...row, label: e.target.value } : row)))} className="field-input" style={{ flex: 1, minWidth: 140 }} />
+                <input type="number" min="0" step="0.01" placeholder="Walk-in ₹" value={s.walkInRupees} onChange={(e) => setSizes((prev) => prev.map((row, i) => (i === idx ? { ...row, walkInRupees: e.target.value } : row)))} className="field-input" style={{ width: 110 }} />
+                <input type="number" min="0" step="0.01" placeholder="Swiggy ₹" value={s.swiggyRupees} onChange={(e) => setSizes((prev) => prev.map((row, i) => (i === idx ? { ...row, swiggyRupees: e.target.value } : row)))} className="field-input" style={{ width: 110 }} />
+                <input type="number" min="0" step="0.01" placeholder="Zomato ₹" value={s.zomatoRupees} onChange={(e) => setSizes((prev) => prev.map((row, i) => (i === idx ? { ...row, zomatoRupees: e.target.value } : row)))} className="field-input" style={{ width: 110 }} />
+                <button type="button" className="btn-danger" onClick={() => setSizes((prev) => prev.filter((_, i) => i !== idx))}>Remove</button>
+              </div>
             ))}
           </div>
 
-          {/* Editor panel */}
-          {panelMode === 'category' && (
-            <form onSubmit={handleSaveCategory} className="panel" style={{ maxWidth: 460 }}>
-              <div className="panel-header">
-                <h2 className="panel-title">New Category</h2>
-                <button type="button" className="link-btn" onClick={() => setPanelMode('none')}>
-                  Cancel
-                </button>
+          {activeAddons.length > 0 && (
+            <div style={{ marginTop: 16 }}>
+              <strong style={{ fontSize: '0.84rem' }}>Allowed Add-ons</strong>
+              <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 8 }}>
+                {activeAddons.map((addon) => (
+                  <label key={addon.id} className="toggle-tile" style={{ padding: '6px 10px' }}>
+                    <input
+                      type="checkbox"
+                      checked={addonIds.includes(addon.id)}
+                      onChange={(e) =>
+                        setAddonIds((prev) =>
+                          e.target.checked ? [...prev, addon.id] : prev.filter((id) => id !== addon.id),
+                        )
+                      }
+                    />
+                    <span style={{ fontSize: '0.82rem' }}>{addon.name} ({formatInr(addon.pricePaise)})</span>
+                  </label>
+                ))}
               </div>
-              <div style={{ display: 'flex', gap: '10px' }}>
-                <input
-                  type="text"
-                  required
-                  placeholder="e.g. Cold Coffee"
-                  value={catName}
-                  onChange={(e) => setCatName(e.target.value)}
-                  style={{ flex: 1, padding: '8px 10px', borderRadius: '8px', border: '1px solid var(--border)' }}
-                />
-                <button
-                  type="submit"
-                  disabled={busy}
-                  style={{ border: 0, background: 'var(--accent)', color: '#fff', borderRadius: '8px', padding: '8px 14px', fontWeight: 600 }}
-                >
-                  Save
-                </button>
-              </div>
-            </form>
+            </div>
           )}
 
-          {panelMode === 'addon' && (
-            <form onSubmit={handleSaveAddon} className="panel" style={{ maxWidth: 520 }}>
-              <div className="panel-header">
-                <h2 className="panel-title">New Reusable Add-on</h2>
-                <button type="button" className="link-btn" onClick={() => setPanelMode('none')}>
-                  Cancel
-                </button>
-              </div>
-              <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
-                <input
-                  type="text"
-                  required
-                  placeholder="e.g. Oat Milk"
-                  value={addonName}
-                  onChange={(e) => setAddonName(e.target.value)}
-                  style={{ flex: 1, minWidth: 180, padding: '8px 10px', borderRadius: '8px', border: '1px solid var(--border)' }}
-                />
-                <input
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  required
-                  placeholder="Price ₹"
-                  value={addonRupees}
-                  onChange={(e) => setAddonRupees(e.target.value)}
-                  style={{ width: 110, padding: '8px 10px', borderRadius: '8px', border: '1px solid var(--border)' }}
-                />
+          {itemType === 'combo' && (
+            <div style={{ marginTop: 16 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <strong style={{ fontSize: '0.84rem' }}>Combo Components</strong>
                 <button
-                  type="submit"
-                  disabled={busy}
-                  style={{ border: 0, background: 'var(--accent)', color: '#fff', borderRadius: '8px', padding: '8px 14px', fontWeight: 600 }}
+                  type="button"
+                  className="link-btn"
+                  onClick={() => {
+                    const firstCandidate = data.items.find((i) => !i.isArchived && i.id !== editingId);
+                    if (firstCandidate) setComboComponents((prev) => [...prev, { componentItemId: firstCandidate.id, quantity: 1 }]);
+                  }}
                 >
-                  Save
+                  + Add Component
                 </button>
               </div>
-            </form>
-          )}
-
-          {panelMode === 'item' && (
-            <form onSubmit={handleSaveItem} className="panel">
-              <div className="panel-header">
-                <h2 className="panel-title">{editingId ? 'Edit Menu Item' : 'Create Menu Item'}</h2>
-                <button type="button" className="link-btn" onClick={() => setPanelMode('none')}>
-                  Cancel
-                </button>
-              </div>
-
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: '12px' }}>
-                <div>
-                  <label style={{ fontSize: '0.78rem', fontWeight: 600 }}>Item Name</label>
-                  <input
-                    type="text"
-                    required
-                    value={itemName}
-                    onChange={(e) => setItemName(e.target.value)}
-                    style={{ width: '100%', padding: '8px 10px', borderRadius: '8px', border: '1px solid var(--border)' }}
-                  />
-                </div>
-                <div>
-                  <label style={{ fontSize: '0.78rem', fontWeight: 600 }}>Category</label>
+              {comboComponents.map((comp, idx) => (
+                <div key={idx} style={{ display: 'flex', gap: 8, marginTop: 8 }}>
                   <select
-                    value={itemCategoryId}
-                    onChange={(e) => setItemCategoryId(e.target.value)}
-                    style={{ width: '100%', padding: '8px 10px', borderRadius: '8px', border: '1px solid var(--border)' }}
+                    value={comp.componentItemId}
+                    onChange={(e) => setComboComponents((prev) => prev.map((row, i) => (i === idx ? { ...row, componentItemId: e.target.value } : row)))}
+                    className="field-select"
+                    style={{ flex: 1 }}
                   >
-                    {activeCategories.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.name}
-                      </option>
+                    {data.items.filter((i) => !i.isArchived && i.id !== editingId).map((candidate) => (
+                      <option key={candidate.id} value={candidate.id}>{candidate.name}</option>
                     ))}
                   </select>
-                </div>
-                <div>
-                  <label style={{ fontSize: '0.78rem', fontWeight: 600 }}>Type</label>
-                  <select
-                    value={itemType}
-                    onChange={(e) => setItemType(e.target.value as MenuItemType)}
-                    style={{ width: '100%', padding: '8px 10px', borderRadius: '8px', border: '1px solid var(--border)' }}
-                  >
-                    <option value="standard">Standard Item</option>
-                    <option value="combo">Combo</option>
-                  </select>
-                </div>
-                <div>
-                  <label style={{ fontSize: '0.78rem', fontWeight: 600 }}>Walk-in Price (₹)</label>
                   <input
                     type="number"
-                    min="0"
-                    step="0.01"
-                    required
-                    value={walkInRupees}
-                    onChange={(e) => setWalkInRupees(e.target.value)}
-                    style={{ width: '100%', padding: '8px 10px', borderRadius: '8px', border: '1px solid var(--border)' }}
+                    min="1"
+                    value={comp.quantity}
+                    onChange={(e) => setComboComponents((prev) => prev.map((row, i) => (i === idx ? { ...row, quantity: Math.max(1, Number(e.target.value)) } : row)))}
+                    className="field-input"
+                    style={{ width: 84 }}
                   />
+                  <button type="button" className="btn-danger" onClick={() => setComboComponents((prev) => prev.filter((_, i) => i !== idx))}>Remove</button>
                 </div>
-                <div>
-                  <label style={{ fontSize: '0.78rem', fontWeight: 600 }}>Swiggy Price (₹ · blank = unset)</label>
-                  <input
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    placeholder="Unset"
-                    value={swiggyRupees}
-                    onChange={(e) => setSwiggyRupees(e.target.value)}
-                    style={{ width: '100%', padding: '8px 10px', borderRadius: '8px', border: '1px solid var(--border)' }}
-                  />
-                </div>
-                <div>
-                  <label style={{ fontSize: '0.78rem', fontWeight: 600 }}>Zomato Price (₹ · blank = unset)</label>
-                  <input
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    placeholder="Unset"
-                    value={zomatoRupees}
-                    onChange={(e) => setZomatoRupees(e.target.value)}
-                    style={{ width: '100%', padding: '8px 10px', borderRadius: '8px', border: '1px solid var(--border)' }}
-                  />
-                </div>
-                <div>
-                  <label style={{ fontSize: '0.78rem', fontWeight: 600 }}>Swiggy Alias</label>
-                  <input
-                    type="text"
-                    value={swiggyAlias}
-                    onChange={(e) => setSwiggyAlias(e.target.value)}
-                    style={{ width: '100%', padding: '8px 10px', borderRadius: '8px', border: '1px solid var(--border)' }}
-                  />
-                </div>
-                <div>
-                  <label style={{ fontSize: '0.78rem', fontWeight: 600 }}>Zomato Alias</label>
-                  <input
-                    type="text"
-                    value={zomatoAlias}
-                    onChange={(e) => setZomatoAlias(e.target.value)}
-                    style={{ width: '100%', padding: '8px 10px', borderRadius: '8px', border: '1px solid var(--border)' }}
-                  />
-                </div>
+              ))}
+            </div>
+          )}
+
+          <div style={{ marginTop: 18, display: 'flex', justifyContent: 'flex-end' }}>
+            <button type="submit" className="btn-primary" disabled={busy}>
+              {busy ? 'Saving…' : 'Save Menu Item'}
+            </button>
+          </div>
+        </form>
+      )}
+
+      {filteredItems.length === 0 ? (
+        <div className="empty-box">
+          {showArchived ? 'No archived items match your filter.' : 'No active menu items yet.'}
+        </div>
+      ) : (
+        <section
+          aria-label="Menu items"
+          style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(290px, 1fr))', gap: 16 }}
+        >
+          {filteredItems.map((item) => (
+            <article key={item.id} className="pos-dish-card">
+              <div className="pos-dish-thumb">
+                {item.photoStorageId ? (
+                  <img src={`/api/menu/photos/${item.photoStorageId}`} alt={item.name} />
+                ) : (
+                  <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6, color: '#a56746' }}>
+                    <svg aria-hidden="true" width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+                      <path d="M17 8h1a4 4 0 1 1 0 8h-1" />
+                      <path d="M3 8h14v9a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4Z" />
+                      <line x1="6" x2="6" y1="2" y2="4" />
+                      <line x1="10" x2="10" y1="2" y2="4" />
+                      <line x1="14" x2="14" y1="2" y2="4" />
+                    </svg>
+                    <span style={{ fontSize: '0.72rem', fontWeight: 600 }}>Cafe Menu Item</span>
+                  </div>
+                )}
+                <span
+                  className={`status-pill ${item.isEffectivelyAvailable ? 'pill-ok' : 'pill-danger'}`}
+                  style={{ position: 'absolute', top: 10, right: 10 }}
+                >
+                  {item.isEffectivelyAvailable ? 'In Stock' : 'Sold Out'}
+                </span>
               </div>
 
-              {/* Sizes */}
-              <div style={{ marginTop: '14px' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <strong style={{ fontSize: '0.84rem' }}>Sizes (override item price when set)</strong>
+              <div style={{ padding: '14px 16px', display: 'flex', flexDirection: 'column', gap: 10, flex: 1 }}>
+                <div>
+                  <div style={{ fontWeight: 800, fontSize: '1rem' }}>{item.name}</div>
+                  <div style={{ fontSize: '0.76rem', color: 'var(--ink-muted)' }}>
+                    {item.categoryName} · {item.itemType === 'combo' ? 'Combo' : 'Standard'}
+                  </div>
+                </div>
+
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', fontSize: '0.8rem', fontVariantNumeric: 'tabular-nums' }}>
+                  <span className="status-pill pill-accent">Walk-in {formatInr(item.walkInPricePaise)}</span>
+                  <span className="status-pill pill-muted">Swiggy {formatInr(item.swiggyPricePaise)}</span>
+                  <span className="status-pill pill-muted">Zomato {formatInr(item.zomatoPricePaise)}</span>
+                </div>
+
+                {item.sizes.length > 0 && (
+                  <div style={{ fontSize: '0.76rem', color: 'var(--ink-muted)' }}>
+                    Sizes: {item.sizes.map((s) => `${s.label} (${formatInr(s.effectiveWalkInPaise)})`).join(', ')}
+                  </div>
+                )}
+
+                {item.comboComponents.length > 0 && (
+                  <div style={{ fontSize: '0.76rem', color: 'var(--ink-muted)' }}>
+                    Includes: {item.comboComponents.map((c) => `${c.quantity}× ${c.componentName}`).join(', ')}
+                  </div>
+                )}
+
+                {!item.isEffectivelyAvailable && item.unavailableReason && (
+                  <div style={{ fontSize: '0.76rem', color: 'var(--danger)', fontWeight: 700 }}>
+                    {item.unavailableReason}
+                  </div>
+                )}
+
+                {item.manualPartnerReminder && (
+                  <div className="alert-banner warn" style={{ padding: '7px 10px', fontSize: '0.75rem' }}>
+                    {item.manualPartnerReminder}
+                  </div>
+                )}
+
+                {!item.isArchived && (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                    <div className="mode-toggle" style={{ width: '100%' }}>
+                      <button
+                        type="button"
+                        className={`mode-btn${item.isEffectivelyAvailable ? ' active' : ''}`}
+                        style={{ flex: 1 }}
+                        disabled={busy}
+                        onClick={() => handleAvailability(item, 'in_stock')}
+                      >
+                        In Stock
+                      </button>
+                      <button
+                        type="button"
+                        className={`mode-btn${!item.isEffectivelyAvailable ? ' active' : ''}`}
+                        style={{ flex: 1 }}
+                        disabled={busy}
+                        onClick={() => handleAvailability(item, 'sold_out_indefinite')}
+                      >
+                        Sold Out
+                      </button>
+                    </div>
+
+                    <details style={{ fontSize: '0.75rem', color: 'var(--ink-muted)' }}>
+                      <summary style={{ cursor: 'pointer' }}>Schedule timed sellout (IST)</summary>
+                      <div style={{ display: 'flex', gap: 6, marginTop: 6 }}>
+                        <input
+                          type="datetime-local"
+                          aria-label={`Sold out until IST for ${item.name}`}
+                          value={soldOutUntilInputs[item.id] ?? ''}
+                          onChange={(e) => setSoldOutUntilInputs((prev) => ({ ...prev, [item.id]: e.target.value }))}
+                          className="field-input"
+                          style={{ minHeight: 34, padding: '4px 6px', fontSize: '0.74rem', flex: 1 }}
+                        />
+                        <button
+                          type="button"
+                          className="link-btn"
+                          style={{ minHeight: 34, padding: '4px 10px', fontSize: '0.75rem' }}
+                          disabled={busy}
+                          onClick={() => handleAvailability(item, 'sold_out_until')}
+                        >
+                          Set
+                        </button>
+                      </div>
+                    </details>
+                  </div>
+                )}
+
+                <div style={{ display: 'flex', gap: 6, marginTop: 'auto', paddingTop: 6, borderTop: '1px solid var(--border)' }}>
+                  <button type="button" className="link-btn" style={{ flex: 1, minHeight: 34 }} onClick={() => openEditItem(item)}>
+                    Edit
+                  </button>
+                  <label className="link-btn" style={{ flex: 1, minHeight: 34, cursor: 'pointer' }}>
+                    {item.photoStorageId ? 'Replace Photo' : 'Photo'}
+                    <input
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp"
+                      style={{ display: 'none' }}
+                      onChange={(e) => handlePhotoUpload(item.id, e.target.files?.[0])}
+                    />
+                  </label>
                   <button
                     type="button"
                     className="link-btn"
-                    onClick={() =>
-                      setSizes((prev) => [
-                        ...prev,
-                        { label: '', walkInRupees, swiggyRupees: '', zomatoRupees: '' },
-                      ])
-                    }
+                    style={{ minHeight: 34 }}
+                    disabled={busy}
+                    onClick={() => handleArchiveToggle(item)}
                   >
-                    + Add Size
+                    {item.isArchived ? 'Restore' : 'Archive'}
                   </button>
                 </div>
-                {sizes.map((s, idx) => (
-                  <div key={idx} style={{ display: 'flex', gap: '8px', marginTop: '8px', flexWrap: 'wrap' }}>
-                    <input
-                      type="text"
-                      placeholder="Label (e.g. Large)"
-                      value={s.label}
-                      onChange={(e) =>
-                        setSizes((prev) => prev.map((row, i) => (i === idx ? { ...row, label: e.target.value } : row)))
-                      }
-                      style={{ padding: '6px 8px', borderRadius: '8px', border: '1px solid var(--border)' }}
-                    />
-                    <input
-                      type="number"
-                      min="0"
-                      step="0.01"
-                      placeholder="Walk-in ₹"
-                      value={s.walkInRupees}
-                      onChange={(e) =>
-                        setSizes((prev) =>
-                          prev.map((row, i) => (i === idx ? { ...row, walkInRupees: e.target.value } : row)),
-                        )
-                      }
-                      style={{ width: 100, padding: '6px 8px', borderRadius: '8px', border: '1px solid var(--border)' }}
-                    />
-                    <input
-                      type="number"
-                      min="0"
-                      step="0.01"
-                      placeholder="Swiggy ₹"
-                      value={s.swiggyRupees}
-                      onChange={(e) =>
-                        setSizes((prev) =>
-                          prev.map((row, i) => (i === idx ? { ...row, swiggyRupees: e.target.value } : row)),
-                        )
-                      }
-                      style={{ width: 100, padding: '6px 8px', borderRadius: '8px', border: '1px solid var(--border)' }}
-                    />
-                    <input
-                      type="number"
-                      min="0"
-                      step="0.01"
-                      placeholder="Zomato ₹"
-                      value={s.zomatoRupees}
-                      onChange={(e) =>
-                        setSizes((prev) =>
-                          prev.map((row, i) => (i === idx ? { ...row, zomatoRupees: e.target.value } : row)),
-                        )
-                      }
-                      style={{ width: 100, padding: '6px 8px', borderRadius: '8px', border: '1px solid var(--border)' }}
-                    />
-                    <button
-                      type="button"
-                      className="link-btn"
-                      onClick={() => setSizes((prev) => prev.filter((_, i) => i !== idx))}
-                    >
-                      Remove
-                    </button>
-                  </div>
-                ))}
               </div>
-
-              {/* Add-ons */}
-              {activeAddons.length > 0 && (
-                <div style={{ marginTop: '14px' }}>
-                  <strong style={{ fontSize: '0.84rem' }}>Allowed Add-ons</strong>
-                  <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', marginTop: '6px' }}>
-                    {activeAddons.map((addon) => (
-                      <label key={addon.id} style={{ fontSize: '0.82rem', display: 'flex', alignItems: 'center', gap: '5px' }}>
-                        <input
-                          type="checkbox"
-                          checked={addonIds.includes(addon.id)}
-                          onChange={(e) =>
-                            setAddonIds((prev) =>
-                              e.target.checked ? [...prev, addon.id] : prev.filter((id) => id !== addon.id),
-                            )
-                          }
-                        />
-                        {addon.name} ({formatInr(addon.pricePaise)})
-                      </label>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {/* Combo components */}
-              {itemType === 'combo' && (
-                <div style={{ marginTop: '14px' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <strong style={{ fontSize: '0.84rem' }}>Combo Components</strong>
-                    <button
-                      type="button"
-                      className="link-btn"
-                      onClick={() => {
-                        const firstCandidate = data.items.find((i) => !i.isArchived && i.id !== editingId);
-                        if (firstCandidate) {
-                          setComboComponents((prev) => [
-                            ...prev,
-                            { componentItemId: firstCandidate.id, quantity: 1 },
-                          ]);
-                        }
-                      }}
-                    >
-                      + Add Component
-                    </button>
-                  </div>
-                  {comboComponents.map((comp, idx) => (
-                    <div key={idx} style={{ display: 'flex', gap: '8px', marginTop: '8px' }}>
-                      <select
-                        value={comp.componentItemId}
-                        onChange={(e) =>
-                          setComboComponents((prev) =>
-                            prev.map((row, i) => (i === idx ? { ...row, componentItemId: e.target.value } : row)),
-                          )
-                        }
-                        style={{ padding: '6px 8px', borderRadius: '8px', border: '1px solid var(--border)' }}
-                      >
-                        {data.items
-                          .filter((i) => !i.isArchived && i.id !== editingId)
-                          .map((candidate) => (
-                            <option key={candidate.id} value={candidate.id}>
-                              {candidate.name}
-                            </option>
-                          ))}
-                      </select>
-                      <input
-                        type="number"
-                        min="1"
-                        value={comp.quantity}
-                        onChange={(e) =>
-                          setComboComponents((prev) =>
-                            prev.map((row, i) =>
-                              i === idx ? { ...row, quantity: Math.max(1, Number(e.target.value)) } : row,
-                            ),
-                          )
-                        }
-                        style={{ width: 70, padding: '6px 8px', borderRadius: '8px', border: '1px solid var(--border)' }}
-                      />
-                      <button
-                        type="button"
-                        className="link-btn"
-                        onClick={() => setComboComponents((prev) => prev.filter((_, i) => i !== idx))}
-                      >
-                        Remove
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              )}
-
-              <div style={{ marginTop: '16px', display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
-                <button
-                  type="submit"
-                  disabled={busy}
-                  style={{
-                    border: 0,
-                    background: 'var(--accent)',
-                    color: '#fff',
-                    borderRadius: '8px',
-                    padding: '9px 16px',
-                    fontWeight: 600,
-                    cursor: 'pointer',
-                  }}
-                >
-                  {busy ? 'Saving…' : 'Save Menu Item'}
-                </button>
-              </div>
-            </form>
-          )}
-
-          {/* Photo card grid */}
-          {filteredItems.length === 0 ? (
-            <div className="empty-box">
-              {showArchived ? 'No archived items match your filter.' : 'No active menu items yet.'}
-            </div>
-          ) : (
-            <section
-              aria-label="Menu items"
-              style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: '16px' }}
-            >
-              {filteredItems.map((item) => (
-                <article
-                  key={item.id}
-                  className="panel"
-                  style={{ padding: 0, overflow: 'hidden', display: 'flex', flexDirection: 'column' }}
-                >
-                  <div
-                    style={{
-                      height: '132px',
-                      background: 'var(--surface-muted)',
-                      borderBottom: '1px solid var(--border)',
-                      display: 'grid',
-                      placeItems: 'center',
-                      overflow: 'hidden',
-                    }}
-                  >
-                    {item.photoStorageId ? (
-                      <img
-                        src={`/api/menu/photos/${item.photoStorageId}`}
-                        alt={item.name}
-                        style={{ width: '100%', height: '100%', objectFit: 'cover' }}
-                      />
-                    ) : (
-                      <span style={{ fontSize: '0.8rem', color: 'var(--ink-muted)' }}>No photo uploaded</span>
-                    )}
-                  </div>
-
-                  <div style={{ padding: '14px 16px', display: 'flex', flexDirection: 'column', gap: '8px', flex: 1 }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'start', gap: '8px' }}>
-                      <div>
-                        <div style={{ fontWeight: 700, fontSize: '0.96rem' }}>{item.name}</div>
-                        <div style={{ fontSize: '0.76rem', color: 'var(--ink-muted)' }}>
-                          {item.categoryName} · {item.itemType === 'combo' ? 'Combo' : 'Standard'}
-                        </div>
-                      </div>
-                      <span className={`status-pill ${item.isEffectivelyAvailable ? 'pill-ok' : 'pill-danger'}`}>
-                        {item.isEffectivelyAvailable ? 'In Stock' : 'Unavailable'}
-                      </span>
-                    </div>
-
-                    <div style={{ fontSize: '0.84rem', fontVariantNumeric: 'tabular-nums' }}>
-                      <strong>Walk-in: {formatInr(item.walkInPricePaise)}</strong>
-                      <div style={{ fontSize: '0.77rem', color: 'var(--ink-muted)' }}>
-                        Swiggy: {formatInr(item.swiggyPricePaise)} · Zomato: {formatInr(item.zomatoPricePaise)}
-                      </div>
-                    </div>
-
-                    {item.sizes.length > 0 && (
-                      <div style={{ fontSize: '0.76rem', color: 'var(--ink-muted)' }}>
-                        Sizes: {item.sizes.map((s) => `${s.label} (${formatInr(s.effectiveWalkInPaise)})`).join(', ')}
-                      </div>
-                    )}
-
-                    {item.comboComponents.length > 0 && (
-                      <div style={{ fontSize: '0.76rem', color: 'var(--ink-muted)' }}>
-                        Includes:{' '}
-                        {item.comboComponents.map((c) => `${c.quantity}× ${c.componentName}`).join(', ')}
-                      </div>
-                    )}
-
-                    {!item.isEffectivelyAvailable && item.unavailableReason && (
-                      <div style={{ fontSize: '0.76rem', color: 'var(--danger)', fontWeight: 600 }}>
-                        {item.unavailableReason}
-                      </div>
-                    )}
-
-                    {item.manualPartnerReminder && (
-                      <div
-                        style={{
-                          fontSize: '0.76rem',
-                          background: 'var(--warn-bg)',
-                          color: 'var(--warn)',
-                          padding: '6px 8px',
-                          borderRadius: '8px',
-                          fontWeight: 600,
-                        }}
-                      >
-                        {item.manualPartnerReminder}
-                      </div>
-                    )}
-
-                    {/* Availability controls */}
-                    {!item.isArchived && (
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', marginTop: '4px' }}>
-                        <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
-                          <button
-                            type="button"
-                            className="link-btn"
-                            disabled={busy}
-                            onClick={() => handleAvailability(item, 'in_stock')}
-                          >
-                            In Stock
-                          </button>
-                          <button
-                            type="button"
-                            className="link-btn"
-                            disabled={busy}
-                            onClick={() => handleAvailability(item, 'sold_out_indefinite')}
-                          >
-                            Sold Out
-                          </button>
-                        </div>
-                        <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
-                          <input
-                            type="datetime-local"
-                            aria-label={`Sold out until IST for ${item.name}`}
-                            value={soldOutUntilInputs[item.id] ?? ''}
-                            onChange={(e) =>
-                              setSoldOutUntilInputs((prev) => ({ ...prev, [item.id]: e.target.value }))
-                            }
-                            style={{ flex: 1, fontSize: '0.75rem', padding: '4px 6px', borderRadius: '6px', border: '1px solid var(--border)' }}
-                          />
-                          <button
-                            type="button"
-                            className="link-btn"
-                            disabled={busy}
-                            onClick={() => handleAvailability(item, 'sold_out_until')}
-                          >
-                            Until (IST)
-                          </button>
-                        </div>
-                      </div>
-                    )}
-
-                    <div style={{ display: 'flex', gap: '6px', marginTop: 'auto', paddingTop: '8px', flexWrap: 'wrap' }}>
-                      <button type="button" className="link-btn" onClick={() => openEditItem(item)}>
-                        Edit
-                      </button>
-                      <button
-                        type="button"
-                        className="link-btn"
-                        disabled={busy}
-                        onClick={() => handleArchiveToggle(item)}
-                      >
-                        {item.isArchived ? 'Restore' : 'Archive'}
-                      </button>
-                      <label className="link-btn" style={{ cursor: 'pointer' }}>
-                        Photo
-                        <input
-                          type="file"
-                          accept="image/jpeg,image/png,image/webp"
-                          style={{ display: 'none' }}
-                          onChange={(e) => handlePhotoUpload(item.id, e.target.files?.[0])}
-                        />
-                      </label>
-                    </div>
-                  </div>
-                </article>
-              ))}
-            </section>
-          )}
-        </main>
-      </div>
-    </div>
+            </article>
+          ))}
+        </section>
+      )}
+    </AppShell>
   );
 }

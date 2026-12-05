@@ -41,21 +41,99 @@ export default function LoginPage() {
   return (
     <main className="login-scene">
       <div className="login-story">
-        <span className="login-brand">Fillings Cafe</span>
+        <span className="login-brand">
+          <span className="brand-dot" aria-hidden="true" style={{ width: 34, height: 34, fontSize: '1.2rem' }}>
+            f.
+          </span>
+          Fillings Cafe
+        </span>
         <h1>Every big thing<br />starts small.</h1>
+        <p>Log in to manage counter billing, daily sales, and cafe operations.</p>
       </div>
+
       <section className="login-card" aria-labelledby="login-heading">
         <h2 id="login-heading">Log in to your account</h2>
-        <form onSubmit={handleSubmit}>
-          <label htmlFor="owner-email">Email address</label>
-          <input id="owner-email" type="email" autoComplete="username" required value={email} onChange={e => setEmail(e.target.value)} placeholder="Enter your email" />
-          <label htmlFor="owner-password">Password</label>
-          <div className="password-field">
-            <input id="owner-password" type={visible ? 'text' : 'password'} autoComplete="current-password" required value={password} onChange={e => setPassword(e.target.value)} placeholder="Enter your password" />
-            <button type="button" aria-pressed={visible} aria-label="Show password" onClick={() => setVisible(!visible)}>{visible ? 'Hide' : 'Show'}</button>
+        <p className="login-card-sub">Single-owner POS workspace · INR · IST</p>
+
+        <form onSubmit={handleSubmit} className="login-form">
+          <div className="field-group">
+            <label htmlFor="owner-email" className="field-label">
+              Email address
+            </label>
+            <div className="input-with-icon">
+              <span className="input-icon-left" aria-hidden="true">
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+                  <rect width="20" height="16" x="2" y="4" rx="2" />
+                  <path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7" />
+                </svg>
+              </span>
+              <input
+                id="owner-email"
+                name="email"
+                type="email"
+                autoComplete="username"
+                required
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="Enter your email"
+              />
+            </div>
           </div>
-          {error && <p role="alert">{error}</p>}
-          <button type="submit" disabled={submitting}>{submitting ? 'Logging in…' : 'Log in'}</button>
+
+          <div className="field-group">
+            <label htmlFor="owner-password" className="field-label">
+              Password
+            </label>
+            <div className="input-with-icon">
+              <span className="input-icon-left" aria-hidden="true">
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+                  <rect width="18" height="11" x="3" y="11" rx="2" ry="2" />
+                  <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+                </svg>
+              </span>
+              <input
+                id="owner-password"
+                name="password"
+                type={visible ? 'text' : 'password'}
+                autoComplete="current-password"
+                required
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="Enter your password"
+              />
+              <button
+                type="button"
+                className="password-toggle-btn"
+                aria-pressed={visible}
+                aria-label={visible ? 'Hide password' : 'Show password'}
+                onClick={() => setVisible((prev) => !prev)}
+              >
+                {visible ? (
+                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M9.88 9.88a3 3 0 1 0 4.24 4.24" />
+                    <path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68" />
+                    <path d="M6.61 6.61A13.526 13.526 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61" />
+                    <line x1="2" x2="22" y1="2" y2="22" />
+                  </svg>
+                ) : (
+                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z" />
+                    <circle cx="12" cy="12" r="3" />
+                  </svg>
+                )}
+              </button>
+            </div>
+          </div>
+
+          {error && (
+            <div role="alert" className="alert-banner danger">
+              {error}
+            </div>
+          )}
+
+          <button type="submit" className="login-submit-btn" disabled={submitting}>
+            {submitting ? 'Logging in…' : 'Log in'}
+          </button>
         </form>
       </section>
     </main>

@@ -8,6 +8,8 @@ import {
   getLoyaltySettings,
 } from '../loyalty/service';
 import { getMenuData } from '../menu/service';
+import { getReceiptSettings } from '../receipt/service';
+import { DEFAULT_RECEIPT_SETTINGS } from '../receipt/types';
 import type {
   BillStatus,
   CheckoutInput,
@@ -274,6 +276,7 @@ export async function getSalesWorkspace(
       dayStatus: 'open',
       customersAvailable: false,
       loyaltySettings: defaultLoyalty,
+      receiptSettings: { ...DEFAULT_RECEIPT_SETTINGS },
       categories: [],
       addons: [],
       menuItems: [],
@@ -293,6 +296,7 @@ export async function getSalesWorkspace(
       dayStatus: 'open',
       customersAvailable: false,
       loyaltySettings: defaultLoyalty,
+      receiptSettings: { ...DEFAULT_RECEIPT_SETTINGS },
       categories: [],
       addons: [],
       menuItems: [],
@@ -302,12 +306,13 @@ export async function getSalesWorkspace(
     };
   }
 
-  const [menu, customersAvailable, v2MigrationApplied, loyaltySettings, statusRes, billsRes] =
+  const [menu, customersAvailable, v2MigrationApplied, loyaltySettings, receiptState, statusRes, billsRes] =
     await Promise.all([
       getMenuData(pool),
       tableExists(pool, 'customers'),
       tableExists(pool, 'sales_held_orders'),
       getLoyaltySettings(pool),
+      getReceiptSettings(pool),
       pool.query<{ status: WalkInDayStatus }>(
         `SELECT status FROM sales_daily_status WHERE business_date = $1 AND channel = 'walk_in'`,
         [businessDate],
@@ -372,6 +377,7 @@ export async function getSalesWorkspace(
     dayStatus: statusRes.rows[0]?.status ?? 'open',
     customersAvailable,
     loyaltySettings,
+    receiptSettings: receiptState.settings,
     categories: menu.categories.filter((c) => !c.isArchived),
     addons: menu.addons.filter((a) => !a.isArchived),
     menuItems: menu.items.filter((i) => !i.isArchived),

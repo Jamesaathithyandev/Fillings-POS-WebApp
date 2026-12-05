@@ -132,53 +132,108 @@ export default function InventoryClient({ initialData }: { initialData: Inventor
     <AppShell
       activePath="/inventory"
       title="Inventory & Recipe Costs"
-      subtitle="Ingredients, deliberate stock movements (purchase/usage/wastage/correction), and recipe cost per serving"
+      subtitle="Ingredients, deliberate stock movements, and serving cost per menu item"
     >
-      {data.note && <div className="empty-box">{data.note}</div>}
-      {errorMsg && <div className="empty-box" style={{ background: 'var(--danger-bg)', color: 'var(--danger)' }}>{errorMsg}</div>}
-      {statusMsg && <div className="empty-box" style={{ background: 'var(--ok-bg)', color: 'var(--ok)' }}>{statusMsg}</div>}
+      {data.note && <div className="alert-banner info">{data.note}</div>}
+      {errorMsg && <div role="alert" className="alert-banner danger">{errorMsg}</div>}
+      {statusMsg && <div role="status" className="alert-banner ok">{statusMsg}</div>}
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 16 }}>
+      <div className="rankings-grid">
         <form onSubmit={handleAddIngredient} className="panel">
-          <div className="panel-header"><h2 className="panel-title">Add Ingredient</h2></div>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            <input type="text" required placeholder="Ingredient name (e.g. Coffee Beans)" value={ingName} onChange={(e) => setIngName(e.target.value)} style={{ padding: '7px 9px', borderRadius: 8, border: '1px solid var(--border)' }} />
-            <div style={{ display: 'flex', gap: 8 }}>
-              <input type="text" required placeholder="Purchase unit (kg)" value={purchaseUnit} onChange={(e) => setPurchaseUnit(e.target.value)} style={{ flex: 1, padding: '7px 9px', borderRadius: 8, border: '1px solid var(--border)' }} />
-              <input type="text" required placeholder="Stock unit (g)" value={stockUnit} onChange={(e) => setStockUnit(e.target.value)} style={{ flex: 1, padding: '7px 9px', borderRadius: 8, border: '1px solid var(--border)' }} />
+          <div className="panel-header">
+            <div>
+              <h2 className="panel-title">Add Ingredient</h2>
+              <p className="panel-sub">Define purchase vs recipe units cleanly (e.g. 1 kg = 1000 g)</p>
             </div>
-            <div style={{ display: 'flex', gap: 8 }}>
-              <input type="number" step="0.0001" required placeholder="Stock units per purchase" value={convFactor} onChange={(e) => setConvFactor(e.target.value)} style={{ flex: 1, padding: '7px 9px', borderRadius: 8, border: '1px solid var(--border)' }} />
-              <input type="number" step="0.01" required placeholder="₹ per stock unit" value={costPerUnitRupees} onChange={(e) => setCostPerUnitRupees(e.target.value)} style={{ flex: 1, padding: '7px 9px', borderRadius: 8, border: '1px solid var(--border)' }} />
-              <input type="number" step="1" required placeholder="Low alert qty" value={lowThresh} onChange={(e) => setLowThresh(e.target.value)} style={{ flex: 1, padding: '7px 9px', borderRadius: 8, border: '1px solid var(--border)' }} />
+          </div>
+
+          <div className="form-grid">
+            <div className="field-group" style={{ gridColumn: '1 / -1' }}>
+              <label htmlFor="ing-name" className="field-label">Ingredient Name</label>
+              <input id="ing-name" type="text" required placeholder="e.g. Roasted Coffee Beans" value={ingName} onChange={(e) => setIngName(e.target.value)} className="field-input" />
             </div>
-            <button type="submit" disabled={busy || !data.migrationApplied} style={{ border: 0, background: 'var(--accent)', color: '#fff', borderRadius: 8, padding: '8px 12px', fontWeight: 600 }}>Save Ingredient</button>
+            <div className="field-group">
+              <label htmlFor="ing-punit" className="field-label">Purchase Unit</label>
+              <input id="ing-punit" type="text" required placeholder="kg / litre / box" value={purchaseUnit} onChange={(e) => setPurchaseUnit(e.target.value)} className="field-input" />
+            </div>
+            <div className="field-group">
+              <label htmlFor="ing-sunit" className="field-label">Recipe / Stock Unit</label>
+              <input id="ing-sunit" type="text" required placeholder="g / ml / pcs" value={stockUnit} onChange={(e) => setStockUnit(e.target.value)} className="field-input" />
+            </div>
+            <div className="field-group">
+              <label htmlFor="ing-conv" className="field-label">Units per Purchase</label>
+              <input id="ing-conv" type="number" step="0.0001" required value={convFactor} onChange={(e) => setConvFactor(e.target.value)} className="field-input" />
+              <span className="field-hint">1 {purchaseUnit || 'unit'} = {convFactor || '?'} {stockUnit || 'units'}</span>
+            </div>
+            <div className="field-group">
+              <label htmlFor="ing-cost" className="field-label">Cost per {stockUnit || 'Unit'} (₹)</label>
+              <input id="ing-cost" type="number" step="0.01" required value={costPerUnitRupees} onChange={(e) => setCostPerUnitRupees(e.target.value)} className="field-input" />
+            </div>
+            <div className="field-group">
+              <label htmlFor="ing-low" className="field-label">Low-Stock Alert Qty ({stockUnit || 'units'})</label>
+              <input id="ing-low" type="number" step="1" required value={lowThresh} onChange={(e) => setLowThresh(e.target.value)} className="field-input" />
+            </div>
+          </div>
+
+          <div style={{ marginTop: 14, display: 'flex', justifyContent: 'flex-end' }}>
+            <button type="submit" className="btn-primary" disabled={busy || !data.migrationApplied}>
+              Save Ingredient
+            </button>
           </div>
         </form>
 
         <form onSubmit={handleAddMovement} className="panel">
-          <div className="panel-header"><h2 className="panel-title">Record Stock Movement</h2></div>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            <select value={movIngId} onChange={(e) => setMovIngId(e.target.value)} style={{ padding: '7px 9px', borderRadius: 8, border: '1px solid var(--border)' }}>
-              {data.ingredients.map((i) => <option key={i.id} value={i.id}>{i.name} ({i.stockUnit})</option>)}
-            </select>
-            <div style={{ display: 'flex', gap: 8 }}>
-              <select value={movType} onChange={(e) => setMovType(e.target.value as MovementType)} style={{ flex: 1, padding: '7px 9px', borderRadius: 8, border: '1px solid var(--border)' }}>
+          <div className="panel-header">
+            <div>
+              <h2 className="panel-title">Record Stock Movement</h2>
+              <p className="panel-sub">Purchases, usage, wastage, or stock-count corrections</p>
+            </div>
+          </div>
+
+          <div className="form-grid">
+            <div className="field-group" style={{ gridColumn: '1 / -1' }}>
+              <label htmlFor="mov-ing" className="field-label">Ingredient</label>
+              <select id="mov-ing" value={movIngId} onChange={(e) => setMovIngId(e.target.value)} className="field-select">
+                {data.ingredients.length === 0 ? (
+                  <option value="">Add an ingredient first</option>
+                ) : (
+                  data.ingredients.map((i) => <option key={i.id} value={i.id}>{i.name} ({i.stockUnit})</option>)
+                )}
+              </select>
+            </div>
+            <div className="field-group">
+              <label htmlFor="mov-type" className="field-label">Movement Type</label>
+              <select id="mov-type" value={movType} onChange={(e) => setMovType(e.target.value as MovementType)} className="field-select">
                 <option value="purchase">Purchase (+)</option>
                 <option value="usage">Deliberate Usage (−)</option>
                 <option value="wastage">Wastage (−)</option>
                 <option value="correction">Correction (+/−)</option>
               </select>
-              <input type="number" step="0.001" required placeholder="Qty in stock units" value={movQty} onChange={(e) => setMovQty(e.target.value)} style={{ flex: 1, padding: '7px 9px', borderRadius: 8, border: '1px solid var(--border)' }} />
             </div>
-            <div style={{ display: 'flex', gap: 8 }}>
-              <input type="date" value={movDate} onChange={(e) => setMovDate(e.target.value)} style={{ flex: 1, padding: '7px 9px', borderRadius: 8, border: '1px solid var(--border)' }} />
-              {movType === 'purchase' && (
-                <input type="number" step="0.01" placeholder="Total cost ₹" value={movCostRupees} onChange={(e) => setMovCostRupees(e.target.value)} style={{ flex: 1, padding: '7px 9px', borderRadius: 8, border: '1px solid var(--border)' }} />
-              )}
+            <div className="field-group">
+              <label htmlFor="mov-qty" className="field-label">Quantity (in stock units)</label>
+              <input id="mov-qty" type="number" step="0.001" required placeholder="e.g. 500" value={movQty} onChange={(e) => setMovQty(e.target.value)} className="field-input" />
             </div>
-            <input type="text" placeholder="Notes" value={movNotes} onChange={(e) => setMovNotes(e.target.value)} style={{ padding: '7px 9px', borderRadius: 8, border: '1px solid var(--border)' }} />
-            <button type="submit" disabled={busy || !data.migrationApplied || data.ingredients.length === 0} style={{ border: 0, background: 'var(--accent)', color: '#fff', borderRadius: 8, padding: '8px 12px', fontWeight: 600 }}>Record Movement</button>
+            <div className="field-group">
+              <label htmlFor="mov-date" className="field-label">Business Date</label>
+              <input id="mov-date" type="date" value={movDate} onChange={(e) => setMovDate(e.target.value)} className="field-input" />
+            </div>
+            {movType === 'purchase' && (
+              <div className="field-group">
+                <label htmlFor="mov-cost" className="field-label">Total Cost (₹)</label>
+                <input id="mov-cost" type="number" step="0.01" placeholder="Optional" value={movCostRupees} onChange={(e) => setMovCostRupees(e.target.value)} className="field-input" />
+              </div>
+            )}
+            <div className="field-group" style={{ gridColumn: '1 / -1' }}>
+              <label htmlFor="mov-notes" className="field-label">Notes (optional)</label>
+              <input id="mov-notes" type="text" placeholder="Supplier invoice, spoilage reason…" value={movNotes} onChange={(e) => setMovNotes(e.target.value)} className="field-input" />
+            </div>
+          </div>
+
+          <div style={{ marginTop: 14, display: 'flex', justifyContent: 'flex-end' }}>
+            <button type="submit" className="btn-teal" disabled={busy || !data.migrationApplied || data.ingredients.length === 0}>
+              Record Movement
+            </button>
           </div>
         </form>
       </div>
@@ -193,7 +248,7 @@ export default function InventoryClient({ initialData }: { initialData: Inventor
               <thead>
                 <tr>
                   <th>Ingredient</th>
-                  <th>Units</th>
+                  <th>Unit Conversion</th>
                   <th className="num">Stock Qty</th>
                   <th className="num">Cost / Stock Unit</th>
                   <th>Status</th>
@@ -206,7 +261,7 @@ export default function InventoryClient({ initialData }: { initialData: Inventor
                     <td>1 {ing.purchaseUnit} = {ing.conversionFactor} {ing.stockUnit}</td>
                     <td className="num">{ing.currentStockQty} {ing.stockUnit}</td>
                     <td className="num">{formatInr(Math.round(ing.costPerStockUnitPaise))}</td>
-                    <td><span className={`status-pill ${ing.isLowStock ? 'pill-warn' : 'pill-ok'}`}>{ing.isLowStock ? 'Low stock' : 'OK'}</span></td>
+                    <td><span className={`status-pill ${ing.isLowStock ? 'pill-warn' : 'pill-ok'}`}>{ing.isLowStock ? 'Low stock' : 'In stock'}</span></td>
                   </tr>
                 ))}
               </tbody>
@@ -216,17 +271,35 @@ export default function InventoryClient({ initialData }: { initialData: Inventor
       </section>
 
       <section className="panel">
-        <div className="panel-header"><h2 className="panel-title">Menu Item Recipes &amp; Serving Cost</h2></div>
-        <form onSubmit={handleAddRecipeLine} style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
-          <select value={recipeItemId} onChange={(e) => setRecipeItemId(e.target.value)} style={{ padding: '7px 9px', borderRadius: 8, border: '1px solid var(--border)' }}>
-            {data.menuItems.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
-          </select>
-          <select value={recipeIngId} onChange={(e) => setRecipeIngId(e.target.value)} style={{ padding: '7px 9px', borderRadius: 8, border: '1px solid var(--border)' }}>
-            {data.ingredients.map((i) => <option key={i.id} value={i.id}>{i.name} ({i.stockUnit})</option>)}
-          </select>
-          <input type="number" step="0.001" required placeholder="Qty per serving" value={recipeQty} onChange={(e) => setRecipeQty(e.target.value)} style={{ width: 130, padding: '7px 9px', borderRadius: 8, border: '1px solid var(--border)' }} />
-          <button type="submit" disabled={busy || !data.migrationApplied || data.menuItems.length === 0 || data.ingredients.length === 0} className="link-btn">Add / Update Recipe Line</button>
+        <div className="panel-header">
+          <div>
+            <h2 className="panel-title">Menu Item Recipes &amp; Serving Cost</h2>
+            <p className="panel-sub">Link ingredients per serving to calculate estimated item margin</p>
+          </div>
+        </div>
+
+        <form onSubmit={handleAddRecipeLine} className="form-grid" style={{ alignItems: 'end', marginBottom: 16 }}>
+          <div className="field-group">
+            <label htmlFor="rec-item" className="field-label">Menu Item</label>
+            <select id="rec-item" value={recipeItemId} onChange={(e) => setRecipeItemId(e.target.value)} className="field-select">
+              {data.menuItems.length === 0 ? <option value="">No menu items</option> : data.menuItems.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+            </select>
+          </div>
+          <div className="field-group">
+            <label htmlFor="rec-ing" className="field-label">Ingredient</label>
+            <select id="rec-ing" value={recipeIngId} onChange={(e) => setRecipeIngId(e.target.value)} className="field-select">
+              {data.ingredients.length === 0 ? <option value="">Add an ingredient first</option> : data.ingredients.map((i) => <option key={i.id} value={i.id}>{i.name} ({i.stockUnit})</option>)}
+            </select>
+          </div>
+          <div className="field-group">
+            <label htmlFor="rec-qty" className="field-label">Qty per Serving</label>
+            <input id="rec-qty" type="number" step="0.001" required placeholder="e.g. 18" value={recipeQty} onChange={(e) => setRecipeQty(e.target.value)} className="field-input" />
+          </div>
+          <button type="submit" className="btn-primary" disabled={busy || !data.migrationApplied || data.menuItems.length === 0 || data.ingredients.length === 0}>
+            Add / Update Recipe Line
+          </button>
         </form>
+
         {data.recipes.length === 0 ? (
           <div className="empty-box">No recipes linked yet.</div>
         ) : (
@@ -248,7 +321,7 @@ export default function InventoryClient({ initialData }: { initialData: Inventor
                     <td>{r.ingredients.map((l) => `${l.quantityPerServing} ${l.stockUnit} ${l.ingredientName}`).join(', ')}</td>
                     <td className="num">{formatInr(r.walkInPricePaise)}</td>
                     <td className="num">{formatInr(r.recipeCostPaise)}</td>
-                    <td className="num">{formatInr(r.estimatedMarginPaise)}</td>
+                    <td className="num"><strong>{formatInr(r.estimatedMarginPaise)}</strong></td>
                   </tr>
                 ))}
               </tbody>

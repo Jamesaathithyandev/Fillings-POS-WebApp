@@ -60,7 +60,7 @@ export default function GrowthClient({ initialData }: { initialData: GrowthWorks
       setBudgetRupees('');
       setOrdersInput('');
       setSalesRupees('');
-      setStatusMsg('Campaign saved.');
+      setStatusMsg('Campaign budget saved.');
       await refresh();
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Save failed.');
@@ -73,7 +73,7 @@ export default function GrowthClient({ initialData }: { initialData: GrowthWorks
     <AppShell
       activePath="/growth"
       title="Growth & Ad Budgets"
-      subtitle="Planned monthly budgets vs. actual ad spend sourced from Expenses (never double-counted)"
+      subtitle="Compare monthly campaign budgets against actual ad spend sourced from Expenses"
       controls={
         <div className="control-group">
           <label htmlFor="grow-month">Month</label>
@@ -89,64 +89,74 @@ export default function GrowthClient({ initialData }: { initialData: GrowthWorks
         </div>
       }
     >
-      {data.note && <div className="empty-box">{data.note}</div>}
-      {errorMsg && <div className="empty-box" style={{ background: 'var(--danger-bg)', color: 'var(--danger)' }}>{errorMsg}</div>}
-      {statusMsg && <div className="empty-box" style={{ background: 'var(--ok-bg)', color: 'var(--ok)' }}>{statusMsg}</div>}
+      {data.note && <div className="alert-banner info">{data.note}</div>}
+      {errorMsg && <div role="alert" className="alert-banner danger">{errorMsg}</div>}
+      {statusMsg && <div role="status" className="alert-banner ok">{statusMsg}</div>}
 
-      <section className="kpi-grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))' }}>
-        <div className="kpi-card highlight">
-          <div className="kpi-label"><span>Planned Budget</span></div>
+      <section className="kpi-grid">
+        <div className="kpi-card hero-teal">
+          <div className="kpi-label"><span>Planned Budget ({month})</span></div>
           <div className="kpi-value">{formatInr(data.totalPlannedBudgetPaise)}</div>
+          <div className="kpi-sub">Total campaign allocation</div>
         </div>
         <div className="kpi-card">
-          <div className="kpi-label"><span>Actual Ad Spend (Expenses)</span></div>
+          <div className="kpi-label"><span>Actual Ad Spend</span></div>
           <div className="kpi-value">{formatInr(data.actualAdSpendPaise)}</div>
+          <div className="kpi-sub">Linked directly from Expenses</div>
         </div>
         <div className="kpi-card">
           <div className="kpi-label"><span>Remaining Budget</span></div>
           <div className="kpi-value">{formatInr(data.remainingBudgetPaise)}</div>
+          <div className="kpi-sub">Never double-counted in profit</div>
         </div>
       </section>
 
       <form onSubmit={handleSave} className="panel">
-        <div className="panel-header"><h2 className="panel-title">Add Campaign Budget &amp; Manual Results</h2></div>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: '10px' }}>
+        <div className="panel-header">
           <div>
-            <label style={{ fontSize: '0.78rem', fontWeight: 600 }}>Platform</label>
-            <select value={platform} onChange={(e) => setPlatform(e.target.value as GrowthPlatform)} style={{ width: '100%', padding: '7px 9px', borderRadius: 8, border: '1px solid var(--border)' }}>
+            <h2 className="panel-title">Add Campaign Budget &amp; Results</h2>
+            <p className="panel-sub">Track planned marketing budgets and optional attributed results</p>
+          </div>
+        </div>
+
+        <div className="form-grid">
+          <div className="field-group">
+            <label htmlFor="gr-plat" className="field-label">Platform</label>
+            <select id="gr-plat" value={platform} onChange={(e) => setPlatform(e.target.value as GrowthPlatform)} className="field-select">
               <option value="zomato">Zomato</option>
               <option value="swiggy">Swiggy</option>
               <option value="walk_in">Walk-in</option>
               <option value="other">Other</option>
             </select>
           </div>
-          <div>
-            <label style={{ fontSize: '0.78rem', fontWeight: 600 }}>Campaign Name</label>
-            <input type="text" required value={campaignName} onChange={(e) => setCampaignName(e.target.value)} style={{ width: '100%', padding: '7px 9px', borderRadius: 8, border: '1px solid var(--border)' }} />
+          <div className="field-group">
+            <label htmlFor="gr-name" className="field-label">Campaign Name</label>
+            <input id="gr-name" type="text" required placeholder="e.g. Weekend Coffee Boost" value={campaignName} onChange={(e) => setCampaignName(e.target.value)} className="field-input" />
           </div>
-          <div>
-            <label style={{ fontSize: '0.78rem', fontWeight: 600 }}>Planned Budget (₹)</label>
-            <input type="number" min="0" step="0.01" required value={budgetRupees} onChange={(e) => setBudgetRupees(e.target.value)} style={{ width: '100%', padding: '7px 9px', borderRadius: 8, border: '1px solid var(--border)' }} />
+          <div className="field-group">
+            <label htmlFor="gr-bud" className="field-label">Planned Budget (₹)</label>
+            <input id="gr-bud" type="number" min="0" step="0.01" required placeholder="0.00" value={budgetRupees} onChange={(e) => setBudgetRupees(e.target.value)} className="field-input" />
           </div>
-          <div>
-            <label style={{ fontSize: '0.78rem', fontWeight: 600 }}>Attributed Orders (optional)</label>
-            <input type="number" min="0" step="1" placeholder="Unavailable" value={ordersInput} onChange={(e) => setOrdersInput(e.target.value)} style={{ width: '100%', padding: '7px 9px', borderRadius: 8, border: '1px solid var(--border)' }} />
+          <div className="field-group">
+            <label htmlFor="gr-ord" className="field-label">Attributed Orders (optional)</label>
+            <input id="gr-ord" type="number" min="0" step="1" placeholder="Optional if tracked" value={ordersInput} onChange={(e) => setOrdersInput(e.target.value)} className="field-input" />
           </div>
-          <div>
-            <label style={{ fontSize: '0.78rem', fontWeight: 600 }}>Attributed Sales ₹ (optional)</label>
-            <input type="number" min="0" step="0.01" placeholder="Unavailable" value={salesRupees} onChange={(e) => setSalesRupees(e.target.value)} style={{ width: '100%', padding: '7px 9px', borderRadius: 8, border: '1px solid var(--border)' }} />
+          <div className="field-group">
+            <label htmlFor="gr-sales" className="field-label">Attributed Sales ₹ (optional)</label>
+            <input id="gr-sales" type="number" min="0" step="0.01" placeholder="Optional if tracked" value={salesRupees} onChange={(e) => setSalesRupees(e.target.value)} className="field-input" />
           </div>
-          <div>
-            <label style={{ fontSize: '0.78rem', fontWeight: 600 }}>Source</label>
-            <input type="text" value={source} onChange={(e) => setSource(e.target.value)} style={{ width: '100%', padding: '7px 9px', borderRadius: 8, border: '1px solid var(--border)' }} />
+          <div className="field-group">
+            <label htmlFor="gr-src" className="field-label">Source</label>
+            <input id="gr-src" type="text" value={source} onChange={(e) => setSource(e.target.value)} className="field-input" />
           </div>
         </div>
-        <div style={{ marginTop: 10, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
-          <label style={{ fontSize: '0.82rem', display: 'flex', gap: 6, alignItems: 'center' }}>
+
+        <div style={{ marginTop: 14, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
+          <label className="toggle-tile" style={{ padding: '8px 12px' }}>
             <input type="checkbox" checked={isVerified} onChange={(e) => setIsVerified(e.target.checked)} />
-            Verified against platform statement
+            <span style={{ fontSize: '0.82rem', fontWeight: 600 }}>Verified against platform statement</span>
           </label>
-          <button type="submit" disabled={busy || !data.migrationApplied} style={{ border: 0, background: 'var(--accent)', color: '#fff', borderRadius: 8, padding: '8px 14px', fontWeight: 600 }}>
+          <button type="submit" className="btn-primary" disabled={busy || !data.migrationApplied}>
             {busy ? 'Saving…' : 'Save Campaign'}
           </button>
         </div>
@@ -166,18 +176,23 @@ export default function GrowthClient({ initialData }: { initialData: GrowthWorks
                   <th className="num">Budget</th>
                   <th className="num">Orders</th>
                   <th className="num">Sales</th>
-                  <th>Source &amp; Status</th>
+                  <th>Verification</th>
                 </tr>
               </thead>
               <tbody>
                 {data.campaigns.map((c) => (
                   <tr key={c.id}>
-                    <td style={{ textTransform: 'capitalize' }}>{c.platform}</td>
+                    <td style={{ textTransform: 'capitalize' }}>{c.platform.replace('_', '-')}</td>
                     <td><strong>{c.campaignName}</strong></td>
                     <td className="num">{formatInr(c.plannedBudgetPaise)}</td>
                     <td className="num">{c.manualAttributedOrders ?? 'Unavailable'}</td>
                     <td className="num">{formatInr(c.manualAttributedSalesPaise)}</td>
-                    <td>{c.attributionSource} · {c.isVerified ? 'Verified' : 'Manual / Unverified'}</td>
+                    <td>
+                      <span className={`status-pill ${c.isVerified ? 'pill-ok' : 'pill-muted'}`}>
+                        {c.isVerified ? 'Verified' : 'Manual entry'}
+                      </span>{' '}
+                      <span className="field-hint">{c.attributionSource}</span>
+                    </td>
                   </tr>
                 ))}
               </tbody>
