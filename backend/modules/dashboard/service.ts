@@ -6,6 +6,7 @@ import {
   type StorageUsageSummary,
 } from '../../database';
 import { getPreviewDashboard } from './preview';
+import { resolveDeliveryCellStatus } from '../delivery/service';
 import type {
   AttentionItem,
   ChannelCoverageRow,
@@ -454,24 +455,19 @@ export async function getDashboardData(
 
     const cfg = platformSettings.get(plat)!;
     const row = deliveryDayRows.get(plat);
-    if (row) {
-      return {
-        channel: plat,
-        label,
-        status: row.status,
-        missingDays: 0,
-        netSalesPaise: row.salesPaise,
-        orders: row.orders,
-        sourceLabel: row.sourceLabel || undefined,
-      };
-    }
-    if (!cfg.isActive || businessDate < cfg.startDate) {
-      return { channel: plat, label, status: 'inactive', missingDays: 0, netSalesPaise: null, orders: null };
-    }
-    if (businessDate > todayIst) {
-      return { channel: plat, label, status: 'closed', missingDays: 0, netSalesPaise: null, orders: null };
-    }
-    return { channel: plat, label, status: 'missing_report', missingDays: 1, netSalesPaise: null, orders: null };
+    const cellStatus = resolveDeliveryCellStatus(businessDate, todayIst, cfg, row?.status ?? null);
+    const mappedStatus: ChannelCoverageRow['status'] =
+      cellStatus === 'missing' ? 'missing_report' : cellStatus;
+
+    return {
+      channel: plat,
+      label,
+      status: mappedStatus,
+      missingDays: mappedStatus === 'missing_report' ? 1 : 0,
+      netSalesPaise: row?.salesPaise ?? null,
+      orders: row?.orders ?? null,
+      sourceLabel: row?.sourceLabel || undefined,
+    };
   }
 
   const walkInChannelStatus: ChannelCoverageRow['status'] =
@@ -568,9 +564,9 @@ export async function getDashboardData(
       : null;
 
   let dayStatus: DayStatus = 'missing_report';
-  if (scopedChannels.every((c) => c.status === 'inactive' || c.status === 'closed')) {
+  if (scopedChannels.every((c) => c.status === 'inactive' || c.status === 'closed' || c.status === 'before_start')) {
     dayStatus = 'closed';
-  } else if (scopedChannels.every((c) => c.status === 'confirmed_zero' || c.status === 'inactive')) {
+  } else if (scopedChannels.every((c) => c.status === 'confirmed_zero' || c.status === 'inactive' || c.status === 'before_start')) {
     dayStatus = 'confirmed_zero';
   } else if (recordedScoped.length > 0) {
     dayStatus = 'open';

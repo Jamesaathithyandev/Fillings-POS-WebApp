@@ -51,6 +51,27 @@ function listMonthDatesUpToToday(month: string, todayIst: string): string[] {
   return dates;
 }
 
+export function resolveDeliveryCellStatus(
+  date: string,
+  todayIst: string,
+  setting: { isActive: boolean; startDate: string },
+  existingStatus: DeliveryEntryStatus | null,
+): DeliveryCellStatus {
+  if (existingStatus) {
+    return existingStatus;
+  }
+  if (!setting.isActive) {
+    return 'inactive';
+  }
+  if (date < setting.startDate) {
+    return 'before_start';
+  }
+  if (date > todayIst) {
+    return 'closed';
+  }
+  return 'missing';
+}
+
 export async function getDeliveryWorkspace(
   pool: Pool | null,
   requestedMonth?: string,
@@ -164,17 +185,9 @@ export async function getDeliveryWorkspace(
     setting: DeliveryPlatformSetting,
   ): { cellStatus: DeliveryCellStatus; record: DeliveryDailyRecord | null } {
     const rec = recordMap.get(`${date}::${setting.platform}`) ?? null;
-    if (rec) {
-      return { cellStatus: rec.status, record: rec };
-    }
-    if (!setting.isActive) {
-      return { cellStatus: 'inactive', record: null };
-    }
-    if (date < setting.startDate) {
-      return { cellStatus: 'before_start', record: null };
-    }
-    missingCount += 1;
-    return { cellStatus: 'missing', record: null };
+    const cellStatus = resolveDeliveryCellStatus(date, todayIst, setting, rec?.status ?? null);
+    if (cellStatus === 'missing') missingCount += 1;
+    return { cellStatus, record: rec };
   }
 
   const matrix: DeliveryDayMatrixRow[] = dates.map((date) => ({

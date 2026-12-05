@@ -371,7 +371,9 @@ export default function DashboardClient({ initialData }: { initialData: Dashboar
                             ? 'Closed'
                             : row.status === 'inactive'
                               ? 'Inactive'
-                              : 'Missing report';
+                              : row.status === 'before_start'
+                                ? 'Before start'
+                                : 'Missing report';
                     return (
                       <div key={row.channel} className="bar-row">
                         <span>{row.label}</span>

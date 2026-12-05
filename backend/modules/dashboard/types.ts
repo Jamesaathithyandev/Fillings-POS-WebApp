@@ -7,7 +7,7 @@ export type DataAvailability = 'available' | 'partial' | 'unavailable';
 export interface ChannelCoverageRow {
   channel: SalesChannel;
   label: string;
-  status: 'recorded' | 'confirmed_zero' | 'closed' | 'missing_report' | 'inactive';
+  status: 'recorded' | 'confirmed_zero' | 'closed' | 'missing_report' | 'inactive' | 'before_start';
   missingDays: number;
   netSalesPaise: number | null;
   orders: number | null;
