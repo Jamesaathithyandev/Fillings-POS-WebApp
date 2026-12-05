@@ -221,9 +221,9 @@
     overflow: visible !important;
   }
   .kitchen-ticket + .receipt-sheet {
-    margin-top: 10px;
-    padding-top: 10px;
-    border-top: 1px dashed #666;
+    break-before: page;
+    page-break-before: always;
+    margin-top: 0;
   }
   .receipt-dialog .kitchen-ticket section {
     break-inside: avoid;

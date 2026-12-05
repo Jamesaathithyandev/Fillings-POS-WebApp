@@ -1422,6 +1422,7 @@ dialog.detail-dialog::backdrop {
 
 @media print {
   @page {
+    size: 80mm auto;
     margin: 2mm;
   }
   html,
