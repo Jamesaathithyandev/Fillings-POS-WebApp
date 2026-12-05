@@ -1,0 +1,328 @@
+.ops-overview,
+.ops-metrics,
+.campaign-list,
+.result-values {
+  display: grid;
+  gap: var(--s4);
+}
+.ops-overview {
+  grid-template-columns: minmax(230px, 0.8fr) minmax(0, 1.3fr);
+}
+.ops-lead {
+  background: var(--stat);
+  color: var(--surface);
+  border-radius: var(--radius-xl);
+  padding: var(--s6);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: var(--s2);
+}
+.ops-lead > span,
+.ops-metric > span {
+  font-size: 0.88rem;
+  font-weight: 800;
+}
+.ops-lead > strong {
+  font-size: clamp(2rem, 4vw, 3.15rem);
+  line-height: 1.12;
+  letter-spacing: -0.045em;
+}
+.ops-lead small,
+.ops-metric small,
+.campaign-card small,
+.result-card small {
+  font-size: var(--caption);
+}
+.category-summary {
+  display: grid;
+  align-content: center;
+  gap: var(--s2);
+}
+.category-summary h2 {
+  margin-bottom: var(--s2);
+}
+.ops-bar-row {
+  display: grid;
+  grid-template-columns: minmax(72px, 0.4fr) minmax(30px, 1fr) minmax(65px, auto);
+  align-items: center;
+  gap: var(--s3);
+  font-size: 0.84rem;
+}
+.ops-bar-row strong {
+  text-align: right;
+}
+.ops-bar-row i,
+.ops-track {
+  display: block;
+  background: var(--surface-muted);
+  height: 8px;
+  border-radius: var(--round);
+  overflow: hidden;
+}
+.ops-bar-row b,
+.ops-track i {
+  display: block;
+  background: linear-gradient(90deg, var(--accent), var(--orange));
+  height: 100%;
+  border-radius: inherit;
+}
+.ops-track {
+  background: var(--glass);
+}
+.ops-track i {
+  background: var(--yellow);
+}
+.ops-metrics {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.ops-metric {
+  display: grid;
+  gap: var(--s2);
+}
+.ops-metric strong {
+  font-size: var(--price);
+  line-height: 1.15;
+}
+.ops-metric small,
+.ops-muted,
+.campaign-card p,
+.campaign-card small,
+.result-card small {
+  color: var(--ink-muted);
+}
+.ops-muted {
+  display: block;
+  font-size: var(--caption);
+}
+.ops-actions,
+.ops-check {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--s2);
+  flex-wrap: wrap;
+}
+.monthly-upload {
+  display: grid;
+  gap: var(--s3);
+}
+.monthly-upload .panel-header,
+.campaign-form .panel-header {
+  margin: 0;
+}
+.upload-zone,
+.file-receipt {
+  display: grid;
+  gap: var(--s2);
+  padding: var(--s5);
+  background: var(--surface-warm);
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-md);
+  font-weight: 800;
+}
+.upload-zone small,
+.file-receipt span {
+  font-weight: 600;
+  color: var(--ink-muted);
+}
+.upload-zone input::file-selector-button {
+  color: var(--accent-deep);
+  background: var(--surface);
+  padding: 8px 12px;
+  cursor: pointer;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  font: inherit;
+}
+.ops-tabs {
+  display: flex;
+  gap: var(--s1);
+  padding: 4px;
+  background: var(--surface-muted);
+  border-radius: var(--radius-md);
+  max-width: 100%;
+  width: fit-content;
+  flex-wrap: wrap;
+}
+.ops-tabs button {
+  border: 0;
+  background: transparent;
+  padding: 9px 15px;
+  border-radius: var(--radius-sm);
+  font: inherit;
+  font-weight: 750;
+  color: var(--ink-muted);
+  cursor: pointer;
+}
+.ops-tabs button[aria-pressed='true'] {
+  color: var(--accent-deep);
+  background: var(--surface);
+  box-shadow: var(--shadow-card);
+}
+.campaign-list {
+  grid-template-columns: repeat(auto-fill, minmax(min(250px, 100%), 1fr));
+  margin-top: var(--s4);
+}
+.campaign-card,
+.result-card {
+  padding: var(--s4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+}
+.campaign-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+}
+.campaign-card h3,
+.result-card h3,
+.campaign-form h3,
+.roadmap-lane h3 {
+  margin: 0;
+  font-size: 1.02rem;
+}
+.campaign-card p,
+.result-card p {
+  margin: 0;
+  font-size: 0.87rem;
+}
+.campaign-card > .link-btn {
+  margin-top: auto;
+}
+.roadmap-board {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(165px, 100%), 1fr));
+  gap: var(--s2);
+}
+.roadmap-lane {
+  min-width: 0;
+  background: var(--surface-muted);
+  border-radius: var(--radius-md);
+  padding: var(--s3);
+  border-top: 3px solid var(--rose);
+}
+.roadmap-lane:nth-child(2) {
+  border-color: var(--yellow);
+}
+.roadmap-lane:nth-child(3) {
+  border-color: var(--orange);
+}
+.roadmap-lane:nth-child(4) {
+  border-color: var(--accent);
+}
+.roadmap-lane:nth-child(5) {
+  border-color: var(--forest);
+}
+.roadmap-lane h3 {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.roadmap-lane h3 small {
+  color: var(--ink-muted);
+}
+.roadmap-lane > button {
+  width: 100%;
+  display: grid;
+  gap: var(--s1);
+  margin-top: var(--s2);
+  padding: var(--s3);
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  text-align: start;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.roadmap-lane > button span {
+  margin-top: var(--s1);
+  font-size: var(--caption);
+  color: var(--amber);
+}
+.result-card + .result-card {
+  margin-top: var(--s3);
+}
+.result-values {
+  grid-template-columns: repeat(auto-fit, minmax(105px, 1fr));
+  gap: var(--s3);
+  margin: var(--s3) 0;
+}
+.result-values > div {
+  display: grid;
+  gap: 3px;
+}
+.campaign-editor h2 {
+  margin: 0;
+  font-size: var(--title);
+}
+.campaign-form {
+  display: grid;
+  gap: var(--s5);
+}
+.campaign-form section {
+  display: grid;
+  gap: var(--s3);
+  border-bottom: 1px solid var(--border);
+  padding-bottom: var(--s4);
+}
+.campaign-form textarea {
+  min-height: 60px;
+  resize: vertical;
+}
+.campaign-form .field-label,
+.monthly-upload .field-label {
+  display: grid;
+  align-content: start;
+  gap: 4px;
+}
+.ops-check {
+  justify-content: start;
+  font-size: 0.86rem;
+}
+.ops-check b {
+  margin-left: auto;
+}
+.ops-task {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) minmax(110px, 0.55fr) auto;
+  align-items: center;
+  gap: var(--s2);
+}
+@media (max-width: 760px) {
+  .ops-overview,
+  .ops-metrics {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .ops-metrics {
+    gap: var(--s2);
+  }
+  .ops-metric {
+    grid-template-columns: 1fr auto;
+  }
+  .ops-metric small {
+    grid-column: 1/-1;
+  }
+  .ops-task {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  .ops-task input[type='date'] {
+    grid-column: 2;
+  }
+  .ops-task button {
+    grid-column: 2;
+  }
+  .ops-tabs button {
+    padding: 8px 11px;
+  }
+}
+
+.import-fields {
+  display: grid;
+  gap: var(--s3);
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+.monthly-upload {
+  grid-template-columns: minmax(0, 1fr);
+}

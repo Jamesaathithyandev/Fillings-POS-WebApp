@@ -15,6 +15,8 @@ export function createApiApp(): Express {
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', 1);
+  app.use('/api/expenses/import', express.json({ limit: '4mb' }));
+  app.use('/api/growth', express.json({ limit: '512kb' }));
   app.use(express.json());
 
   app.get('/api/health', (_req, res) => {

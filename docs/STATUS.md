@@ -1,5 +1,7 @@
 # Current state
 
+Monthly Excel expense imports and Growth strategy views are ready for owner review. Shared posting and strategy storage require migration 013.
+
 Sales & Counter, active order editing, KOT printing, sample orders and packaging settings are ready for owner review. Migration 012 enables shared packaging charges.
 
 The red and orange workspace redesign across all 11 routes, Receipt Design System in Settings (`011_receipt_settings.sql`), and Sales & Counter V2 are ready for owner review on desktop and mobile.

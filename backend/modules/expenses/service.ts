@@ -1,15 +1,10 @@
+import { monthlyImport, type ImportSummary } from './import';
 import { randomUUID } from 'node:crypto';
 import type { Pool } from 'pg';
 import { checkDatabaseHealth, tableExists } from '../../database';
 
 export type ExpenseCategory =
-  | 'rent'
-  | 'utilities'
-  | 'wages'
-  | 'ingredients'
-  | 'packaging'
-  | 'ad_spend'
-  | 'other';
+  'rent' | 'utilities' | 'wages' | 'ingredients' | 'packaging' | 'ad_spend' | 'other';
 
 export type ExpensePaymentMethod = 'cash' | 'upi' | 'bank_transfer' | 'card';
 
@@ -21,6 +16,7 @@ export interface ExpenseRow {
   paymentMethod: ExpensePaymentMethod;
   vendor: string;
   notes: string;
+  importMonth?: string | null;
   isVoided: boolean;
   voidReason: string;
   replacesExpenseId: string | null;
@@ -34,6 +30,9 @@ export interface ExpensesWorkspacePayload {
   totalActivePaise: number;
   categoryTotals: Array<{ category: ExpenseCategory; totalPaise: number }>;
   expenses: ExpenseRow[];
+  months?: { month: string; total: number; entries: number }[];
+  importEnabled?: boolean;
+  importSummary?: ImportSummary | null;
   note?: string;
 }
 
@@ -59,9 +58,7 @@ export async function getExpensesWorkspace(
     day: '2-digit',
   }).format(new Date());
   const month =
-    requestedMonth && /^\d{4}-\d{2}$/.test(requestedMonth)
-      ? requestedMonth
-      : todayIst.slice(0, 7);
+    requestedMonth && /^\d{4}-\d{2}$/.test(requestedMonth) ? requestedMonth : todayIst.slice(0, 7);
 
   const health = await checkDatabaseHealth(pool);
   if (!health.connected || !pool) {
@@ -87,9 +84,18 @@ export async function getExpensesWorkspace(
     };
   }
 
+  const archive = await pool.query<{
+    month: string;
+    total: number;
+    entries: number;
+  }>(`SELECT to_char(business_date,'YYYY-MM') AS month,
+    COALESCE(SUM(amount_paise) FILTER(WHERE NOT is_voided),0)::float8 AS total,
+    (COUNT(*) FILTER(WHERE NOT is_voided))::int AS entries FROM expenses GROUP BY 1 ORDER BY 1 DESC`);
+  const batch = await monthlyImport(pool, month);
   const res = await pool.query<{
     id: string;
     business_date: string;
+    import_month?: string;
     category: ExpenseCategory;
     amount_paise: string;
     payment_method: ExpensePaymentMethod;
@@ -100,7 +106,7 @@ export async function getExpensesWorkspace(
     replaces_expense_id: string | null;
     created_at: string;
   }>(
-    `SELECT id, to_char(business_date, 'YYYY-MM-DD') AS business_date, category, amount_paise,
+    `SELECT id, ${batch.enabled ? 'import_month,' : ''} to_char(business_date, 'YYYY-MM-DD') AS business_date, category, amount_paise,
             payment_method, vendor, notes, is_voided, void_reason, replaces_expense_id, created_at
      FROM expenses
      WHERE to_char(business_date, 'YYYY-MM') = $1
@@ -116,6 +122,7 @@ export async function getExpensesWorkspace(
     paymentMethod: r.payment_method,
     vendor: r.vendor,
     notes: r.notes,
+    importMonth: r.import_month,
     isVoided: r.is_voided,
     voidReason: r.void_reason,
     replacesExpenseId: r.replaces_expense_id,
@@ -141,6 +148,9 @@ export async function getExpensesWorkspace(
     month,
     totalActivePaise,
     categoryTotals,
+    months: archive.rows,
+    importEnabled: batch.enabled,
+    importSummary: batch.summary,
     expenses,
   };
 }
@@ -202,22 +212,24 @@ export async function correctExpense(
   const reason = input.voidReason?.trim();
   if (!reason) throw new Error('Correction reason is required.');
 
-  await pool.query('BEGIN');
+  const hasLinks = await tableExists(pool, 'growth_expense_links');
+  const tx = await pool.connect();
   try {
-    const oldRes = await pool.query<{ is_voided: boolean }>(
+    await tx.query('BEGIN');
+    const oldRes = await tx.query<{ is_voided: boolean }>(
       'SELECT is_voided FROM expenses WHERE id = $1 FOR UPDATE',
       [oldExpenseId],
     );
     if (!oldRes.rows[0]) throw new Error('Original expense not found.');
     if (oldRes.rows[0].is_voided) throw new Error('This expense was already voided/corrected.');
 
-    await pool.query(
-      'UPDATE expenses SET is_voided = TRUE, void_reason = $1 WHERE id = $2',
-      [reason, oldExpenseId],
-    );
+    await tx.query('UPDATE expenses SET is_voided = TRUE, void_reason = $1 WHERE id = $2', [
+      reason,
+      oldExpenseId,
+    ]);
 
     const newId = `exp-${randomUUID()}`;
-    await pool.query(
+    await tx.query(
       `INSERT INTO expenses (
          id, business_date, category, amount_paise, payment_method, vendor, notes, replaces_expense_id
        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
@@ -232,10 +244,26 @@ export async function correctExpense(
         oldExpenseId,
       ],
     );
-    await pool.query('COMMIT');
+    if (hasLinks) {
+      // Any open campaign editor must refresh rather than detach a corrected charge.
+      await tx.query(
+        `UPDATE growth_campaigns SET updated_at=clock_timestamp()
+        WHERE id=(SELECT campaign_id FROM growth_expense_links WHERE expense_id=$1)`,
+        [oldExpenseId],
+      );
+      await tx.query(
+        `INSERT INTO growth_expense_links(expense_id,campaign_id)
+        SELECT $1,l.campaign_id FROM growth_expense_links l JOIN growth_campaigns c ON c.id=l.campaign_id
+        WHERE l.expense_id=$2 AND c.month=$3 AND $4='ad_spend'`,
+        [newId, oldExpenseId, input.businessDate.slice(0, 7), input.category],
+      );
+    }
+    await tx.query('COMMIT');
     return newId;
   } catch (err) {
-    await pool.query('ROLLBACK').catch(() => undefined);
+    await tx.query('ROLLBACK').catch(() => undefined);
     throw err;
+  } finally {
+    tx.release();
   }
 }

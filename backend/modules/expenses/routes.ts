@@ -1,3 +1,4 @@
+import { importExpenses } from './import';
 import { Router } from 'express';
 import { requireOwner } from '../../auth/routes';
 import { getPostgresPool } from '../../database';
@@ -11,6 +12,17 @@ export function createExpensesRouter(): Router {
     const month = typeof req.query.month === 'string' ? req.query.month : undefined;
     const payload = await getExpensesWorkspace(getPostgresPool(), month);
     res.json(payload);
+  });
+
+  router.post('/import', async (req, res) => {
+    const pool = getPostgresPool();
+    if (!pool) return res.status(503).json({ error: 'Database unavailable.' });
+    try {
+      res.status(201).json(await importExpenses(pool, req.body ?? {}));
+    } catch (e) {
+      const message = e instanceof Error ? e.message : 'Import failed.';
+      res.status(message.includes('already has') ? 409 : 400).json({ error: message });
+    }
   });
 
   router.post('/', async (req, res) => {
