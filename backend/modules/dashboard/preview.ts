@@ -306,16 +306,13 @@ export function getPreviewDashboard(businessDate: string, channel: ChannelFilter
         ? 'missing_report'
         : day.dayStatus;
 
-  const mtdBasePaise =
-    channel === 'all'
-      ? 6095000
-      : channel === 'walk_in'
-        ? 3885000
-        : channel === 'swiggy'
-          ? 1135000
-          : 1075000;
-  const mtdOrders =
-    channel === 'all' ? 161 : channel === 'walk_in' ? 103 : channel === 'swiggy' ? 31 : 27;
+  const monthRows = PREVIEW_DATES
+    .filter(date => date <= safeDate && date.slice(0, 7) === safeDate.slice(0, 7))
+    .flatMap(date => PREVIEW_DAYS[date].channels)
+    .filter(row => channel === 'all' || row.channel === channel);
+  const mtdBasePaise = monthRows.reduce((sum, row) => sum + (row.netSalesPaise ?? 0), 0);
+  const mtdOrders = monthRows.reduce((sum, row) => sum + (row.orders ?? 0), 0);
+  const partialMonth = monthRows.some(row => row.status === 'missing_report');
 
   let coverageHeadline = 'All selected channels reported';
   let coverageStatus: 'available' | 'partial' | 'unavailable' = 'available';
@@ -350,8 +347,8 @@ export function getPreviewDashboard(businessDate: string, channel: ChannelFilter
       todaySameWeekdayDeltaPct: allClosed || allMissing ? null : day.sameWeekdayDeltaPct,
       todaySameWeekdayNote: allMissing ? 'Missing report for selected channel' : day.sameWeekdayNote,
       mtdNetSalesPaise: mtdBasePaise,
-      mtdMomDeltaPct: 11.6,
-      mtdMomNote: '+11.6% vs equal elapsed days last month (partial if delivery days missing)',
+      mtdMomDeltaPct: null,
+      mtdMomNote: partialMonth ? 'Partial · missing delivery reports' : 'Recorded through the selected date',
       todayOrders,
       mtdOrders,
       todayAvgBillPaise,

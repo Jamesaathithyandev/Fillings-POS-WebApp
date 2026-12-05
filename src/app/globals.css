@@ -699,19 +699,6 @@ button.kpi-card:hover {
   color: var(--ink-muted);
 }
 
-.coverage-strip {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  padding: 12px 16px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-  box-shadow: var(--shadow-card);
-}
-
 /* ==================== WORKSPACE & DASHBOARD ==================== */
 
 .workspace-grid {
@@ -754,64 +741,6 @@ button.kpi-card:hover {
   color: var(--ink);
   font-weight: 700;
   box-shadow: var(--shadow-card);
-}
-
-.bar-chart {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.bar-row {
-  display: grid;
-  grid-template-columns: 100px minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 12px;
-  font-size: 0.84rem;
-}
-
-.bar-track {
-  height: 12px;
-  background: var(--border);
-  border-radius: var(--round);
-  overflow: hidden;
-}
-
-.bar-fill-orange {
-  height: 100%;
-  background: linear-gradient(90deg, var(--accent) 0%, var(--orange) 100%);
-  border-radius: var(--round);
-  transition: width 0.25s ease;
-}
-
-.bar-fill-amber {
-  height: 100%;
-  background: linear-gradient(90deg, var(--amber) 0%, var(--accent-deep) 100%);
-  border-radius: var(--round);
-  transition: width 0.25s ease;
-}
-
-.bar-val {
-  text-align: right;
-  font-variant-numeric: tabular-nums;
-  font-weight: 600;
-  font-size: 0.82rem;
-}
-
-.hour-tiles-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(128px, 1fr));
-  gap: 10px;
-}
-
-.hour-tile {
-  background: var(--surface-muted);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  padding: 10px 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
 }
 
 .rankings-grid {
@@ -1646,8 +1575,7 @@ textarea,
   min-width: 0;
 }
 .panel-header,
-.dialog-head,
-.coverage-strip {
+.dialog-head {
   flex-wrap: wrap;
 }
 .kpi-value {
@@ -1820,36 +1748,11 @@ form:not(.login-form) > div:last-child:has(> button[type='submit']),
 .pos-cat-pill.active svg {
   background: var(--surface);
 }
-.featured-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr));
-  gap: var(--s3);
-}
-.featured-item {
-  text-align: start;
-  display: flex;
-  align-items: center;
-  gap: var(--s3);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  background: var(--surface);
-  color: var(--ink);
-  padding: var(--s3);
-  font-size: 0.9rem;
-  cursor: pointer;
-}
-.featured-item:hover {
-  border-color: var(--orange);
-}
-.featured-item small,
 .dish-description {
   display: block;
   margin: var(--s1) 0;
   font-size: var(--caption);
   color: var(--ink-muted);
-}
-.featured-item b {
-  color: var(--accent-deep);
 }
 .product-art,
 .product-photo {
@@ -2036,9 +1939,6 @@ form:not(.login-form) > div:last-child:has(> button[type='submit']),
   }
   .control-group {
     flex-wrap: wrap;
-  }
-  .bar-row {
-    grid-template-columns: 75px minmax(0, 1fr) auto;
   }
 }
 @media print {

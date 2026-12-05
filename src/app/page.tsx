@@ -16,6 +16,6 @@ export default async function HomePage() {
   }
 
   const pool = getPostgresPool();
-  const initialData = await getDashboardData(pool, { mode: 'live', channel: 'all' });
+  const initialData = await getDashboardData(pool, { mode: 'preview', businessDate: '2026-12-03', channel: 'all' });
   return <DashboardClient initialData={initialData} />;
 }

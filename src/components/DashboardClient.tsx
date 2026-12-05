@@ -1,20 +1,15 @@
 'use client';
 
-import { DashboardIntro, ProductImage, PagedItems, navigateTabs } from './WorkspaceUI';
+import { DashboardIntro, ProductImage, PagedItems, Icon } from './WorkspaceUI';
 
-import Link from 'next/link';
+import { HourChart, MixChart, SalesSpark, chartHours } from './DashboardCharts';
+import './dashboard.css';
 import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import AppShell, { formatInr } from '@/components/AppShell';
-import type {
-  ChannelFilter,
-  DashboardPayload,
-  DataMode,
-  DayStatus,
-} from '@/backend/modules/dashboard/types';
+import type { ChannelFilter, DashboardPayload, DataMode, DayStatus } from '@/backend/modules/dashboard/types';
 
 type DetailView = 'today' | 'items' | 'walkins' | 'monthly' | 'growth' | 'attention' | null;
-type ChartTab = 'channels' | 'tender' | 'hours';
 
 function dayStatusBadge(status: DayStatus): { label: string; className: string } {
   switch (status) {
@@ -31,30 +26,12 @@ function dayStatusBadge(status: DayStatus): { label: string; className: string }
   }
 }
 
-function channelStatusPill(status: string): { label: string; className: string } {
-  switch (status) {
-    case 'recorded':
-      return { label: 'Recorded', className: 'status-pill pill-ok' };
-    case 'confirmed_zero':
-      return { label: 'Confirmed ₹0', className: 'status-pill pill-warn' };
-    case 'closed':
-      return { label: 'Closed', className: 'status-pill pill-muted' };
-    case 'inactive':
-      return { label: 'Inactive', className: 'status-pill pill-muted' };
-    case 'before_start':
-      return { label: 'Before start', className: 'status-pill pill-muted' };
-    default:
-      return { label: 'Missing report', className: 'status-pill pill-danger' };
-  }
-}
-
 export default function DashboardClient({ initialData }: { initialData: DashboardPayload }) {
   const router = useRouter();
   const [data, setData] = useState<DashboardPayload>(initialData);
   const [mode, setMode] = useState<DataMode>(initialData.mode);
   const [businessDate, setBusinessDate] = useState<string>(initialData.businessDate);
   const [channel, setChannel] = useState<ChannelFilter>(initialData.channel);
-  const [chartTab, setChartTab] = useState<ChartTab>('channels');
   const [detail, setDetail] = useState<DetailView>(null);
   const [loading, setLoading] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -66,7 +43,7 @@ export default function DashboardClient({ initialData }: { initialData: Dashboar
     try {
       const params = new URLSearchParams({
         mode: nextMode,
-        date: nextDate,
+        ...(nextDate ? { date: nextDate } : {}),
         channel: nextChannel,
       });
       const res = await fetch(`/api/dashboard?${params.toString()}`, { cache: 'no-store' });
@@ -77,6 +54,8 @@ export default function DashboardClient({ initialData }: { initialData: Dashboar
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const json = (await res.json()) as DashboardPayload;
       setData(json);
+      setMode(json.mode);
+      setChannel(json.channel);
       setBusinessDate(json.businessDate);
     } catch {
       setErrorMsg('Could not refresh Dashboard metrics from the server.');
@@ -96,40 +75,64 @@ export default function DashboardClient({ initialData }: { initialData: Dashboar
   }, [detail]);
 
   function handleModeChange(nextMode: DataMode) {
-    const nextDate = nextMode === 'preview' ? '2026-12-04' : initialData.businessDate;
-    setMode(nextMode);
+    const nextDate = nextMode === 'preview' ? initialData.businessDate : '';
+
     loadDashboard(nextMode, nextDate, channel);
   }
 
   function handleDateChange(nextDate: string) {
-    setBusinessDate(nextDate);
     loadDashboard(mode, nextDate, channel);
   }
 
   function handleChannelChange(nextChannel: ChannelFilter) {
-    setChannel(nextChannel);
     loadDashboard(mode, businessDate, nextChannel);
   }
 
   const statusInfo = dayStatusBadge(data.dayStatus);
-  const totalRecordedChannels = data.coverage.channels.reduce(
-    (sum, c) => sum + (c.netSalesPaise ?? 0),
-    0,
-  );
-  const maxChannelSales = Math.max(
-    1,
-    ...data.coverage.channels.map((c) => c.netSalesPaise ?? 0),
-  );
-  const maxHourSales = Math.max(
-    1,
-    ...data.peakHours.buckets.map((b) => b.netSalesPaise),
-  );
+  const hours = chartHours(data);
+  const k = data.kpis;
+  const metrics = [
+    {
+      label: 'Orders',
+      value: k.todayOrders ?? '—',
+      note: k.ordersNote ?? `${k.mtdOrders ?? '—'} orders this month`,
+      path: 'M5 4h14v17l-4-2-3 2-3-2-4 2z M9 9h6M9 13h4',
+      detail: 'today',
+    },
+    {
+      label: 'Average bill',
+      value: formatInr(k.todayAvgBillPaise),
+      note: k.avgBillNote ?? `${formatInr(k.mtdAvgBillPaise)} monthly average`,
+      path: 'M5 5h14M5 10h14M8 5c9 0 9 10 0 10l6 6',
+      detail: 'today',
+    },
+    {
+      label: 'Month-to-date sales',
+      value: formatInr(k.mtdNetSalesPaise),
+      note: k.mtdMomNote,
+      path: 'M4 4v16h16M8 15l4-5 3 2 5-6',
+      detail: 'monthly',
+    },
+    {
+      label: 'Operating margin',
+      value:
+        data.monthlyPerformance.operatingMarginPct == null
+          ? '—'
+          : data.monthlyPerformance.operatingMarginPct + '%',
+      note:
+        data.monthlyPerformance.status === 'unavailable'
+          ? 'Monthly estimate unavailable'
+          : `${formatInr(data.monthlyPerformance.operatingProfitPaise)} estimated monthly profit`,
+      path: 'M20 13a8 8 0 1 1-9-9v9z M14 3v7h7a7 7 0 0 0-7-7z',
+      detail: 'monthly',
+    },
+  ] as const;
 
   return (
     <AppShell
       activePath="/"
       title="Owner Dashboard"
-      subtitle={`Business date: ${data.businessDate} · ${data.mode === 'preview' ? 'Sample data preview' : 'Live cafe metrics'}`}
+      subtitle={`Business date: ${data.businessDate} · ${data.mode === 'preview' ? 'Sample data · read-only' : 'Live cafe metrics'}`}
       controls={
         <>
           <div className="control-group">
@@ -137,6 +140,7 @@ export default function DashboardClient({ initialData }: { initialData: Dashboar
             {data.mode === 'preview' ? (
               <select
                 id="dash-date"
+                disabled={loading}
                 value={businessDate}
                 onChange={(e) => handleDateChange(e.target.value)}
               >
@@ -156,6 +160,7 @@ export default function DashboardClient({ initialData }: { initialData: Dashboar
             ) : (
               <input
                 id="dash-date"
+                disabled={loading}
                 type="date"
                 value={businessDate}
                 onChange={(e) => handleDateChange(e.target.value)}
@@ -167,6 +172,7 @@ export default function DashboardClient({ initialData }: { initialData: Dashboar
             <label htmlFor="dash-channel">Channel</label>
             <select
               id="dash-channel"
+              disabled={loading}
               value={channel}
               onChange={(e) => handleChannelChange(e.target.value as ChannelFilter)}
             >
@@ -177,10 +183,11 @@ export default function DashboardClient({ initialData }: { initialData: Dashboar
             </select>
           </div>
 
-          <fieldset className="mode-toggle" aria-label="Data view mode">
+          <fieldset disabled={loading} className="mode-toggle" aria-label="Data view mode">
             <button
               type="button"
               className={`mode-btn${mode === 'live' ? ' active' : ''}`}
+              aria-pressed={mode === 'live'}
               onClick={() => handleModeChange('live')}
             >
               Live
@@ -188,308 +195,124 @@ export default function DashboardClient({ initialData }: { initialData: Dashboar
             <button
               type="button"
               className={`mode-btn${mode === 'preview' ? ' preview-active' : ''}`}
+              aria-pressed={mode === 'preview'}
               onClick={() => handleModeChange('preview')}
             >
               Sample
             </button>
           </fieldset>
-
-          <Link href="/sales" className="btn-primary">
-            Open Counter
-          </Link>
         </>
       }
     >
-      {data.mode === 'preview' && (
-        <div className="alert-banner info" role="status" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
-          <span>Showing read-only sample cafe data for layout inspection (live database untouched).</span>
-          <button type="button" className="link-btn" onClick={() => handleModeChange('live')}>
-            Return to Live Data
-          </button>
-        </div>
-      )}
-
       {errorMsg && (
         <div className="alert-banner danger" role="alert">
           {errorMsg}
         </div>
       )}
 
-      <div className="workspace-grid">
-        <div className="primary-stack">
-          <DashboardIntro/>
-            <div className="panel">
-              <div className="panel-header">
-                <div>
-                  <h2 className="panel-title">Most Ordered Items</h2>
-                  <p className="panel-sub">{data.items.rankingRuleNote}</p>
-                </div>
-                <button type="button" className="link-btn" onClick={() => setDetail('items')}>
-                  View all
-                </button>
-              </div>
-
-              {data.items.top.length === 0 ? (
-                <div className="empty-box">{data.items.note}</div>
-              ) : (
-                <div className="featured-grid">
-                  {data.items.top.map((item, idx) => (
-                    <button type="button" key={item.itemId} className="featured-item" onClick={() => setDetail('items')}>
-                      <ProductImage name={item.name}/>
-                      <span>
-                        <strong>{idx+1}. {item.name}</strong>
-                        <small>{item.units} units · {item.orders} orders</small>
-                        <b>{formatInr(item.netSalesPaise)} in sales</b>
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-
-          <section className="coverage-strip" aria-label="Day status and channel coverage">
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-              <span className={statusInfo.className}>
-                <span className="status-dot" aria-hidden="true" />
-                {statusInfo.label}
+      <div className="analytics" aria-busy={loading}>
+        <div className="analytics-intro">
+          <DashboardIntro />
+          <button type="button" className="net-card" onClick={() => setDetail('today')}>
+            <span>
+              Net sales{' '}
+              <b>
+                {mode === 'preview' ? 'Sample' : 'Live'}
+                {data.coverage.status === 'partial' ? ' · Partial' : ''} ↗
+              </b>
+            </span>
+            <strong>{formatInr(k.todayNetSalesPaise)}</strong>
+            {data.mode === 'preview' && <SalesSpark hours={hours} />}
+            <small>
+              {mode === 'preview' && data.channel !== 'all' ? data.coverage.headline : k.todaySameWeekdayNote}
+            </small>
+          </button>
+        </div>
+        <div className="analytics-heading">
+          <h2>Sales overview</h2>
+          <span className={statusInfo.className}>{statusInfo.label}</span>
+          <span role="status">{loading ? 'Refreshing…' : data.coverage.headline}</span>
+          <button type="button" className="row-link" onClick={() => setDetail('today')}>
+            Channel details ↗
+          </button>
+        </div>
+        <section className="metric-cards" aria-label="Sales and profit metrics">
+          {metrics.map((m) => (
+            <button
+              type="button"
+              className="panel metric-card"
+              key={m.label}
+              onClick={() => setDetail(m.detail)}
+            >
+              <span>
+                <Icon path={m.path} />
+                {m.label}
               </span>
-              <span style={{ fontSize: '0.86rem', fontWeight: 600 }}>
-                {loading ? 'Refreshing…' : data.coverage.headline}
-              </span>
-            </div>
-            <button type="button" className="link-btn" onClick={() => setDetail('today')}>
-              Channel detail
+              <strong>{m.value}</strong>
+              <small>{m.note}</small>
             </button>
-          </section>
-
-          <section className="kpi-grid" aria-label="Primary sales metrics">
-
-
-            <button type="button" className="kpi-card" onClick={() => setDetail('monthly')}>
-              <div className="kpi-label">
-                <span>Month-to-Date Sales</span>
-                <span className="status-pill pill-amber">MTD</span>
-              </div>
-              <div style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', gap: 10 }}>
-                <div className="kpi-value">{formatInr(data.kpis.mtdNetSalesPaise)}</div>
-                <svg aria-hidden="true" width="60" height="24" viewBox="0 0 60 24" fill="none">
-                  <rect x="4" y="14" width="7" height="9" rx="2" fill="var(--surface-warm)" />
-                  <rect x="16" y="10" width="7" height="13" rx="2" fill="var(--yellow)" />
-                  <rect x="28" y="12" width="7" height="11" rx="2" fill="var(--orange)" />
-                  <rect x="40" y="6" width="7" height="17" rx="2" fill="var(--accent-deep)" />
-                </svg>
-              </div>
-              <div className="kpi-sub">{data.kpis.mtdMomNote}</div>
-            </button>
-
-            <button type="button" className="kpi-card" onClick={() => setDetail('today')}>
-              <div className="kpi-label">
-                <span>Order Count</span>
-                <span className="status-pill pill-accent">Today</span>
-              </div>
-              <div className="kpi-value">
-                {data.kpis.todayOrders === null ? '—' : data.kpis.todayOrders}
-              </div>
-              <div className="kpi-sub">
-                {data.kpis.ordersNote ??
-                  `MTD orders: ${data.kpis.mtdOrders === null ? '—' : data.kpis.mtdOrders}`}
-              </div>
-            </button>
-
-            <button type="button" className="kpi-card" onClick={() => setDetail('today')}>
-              <div className="kpi-label">
-                <span>Average Bill</span>
-                <span className="status-pill pill-muted">Ticket</span>
-              </div>
-              <div className="kpi-value">{formatInr(data.kpis.todayAvgBillPaise)}</div>
-              <div className="kpi-sub">
-                {data.kpis.avgBillNote ?? `MTD avg bill: ${formatInr(data.kpis.mtdAvgBillPaise)}`}
-              </div>
-            </button>
-          </section>
-
-          <section className="panel" aria-label="Channel performance and peak hours">
+          ))}
+        </section>
+        <div className="analytics-pair">
+          <HourChart key={data.mode + data.businessDate + data.channel} data={data} hours={hours} />
+          <MixChart data={data} />
+        </div>
+        {mode === 'preview' && (
+          <div className="analytics-heading">
+            <h2>Cafe snapshots</h2>
+            <span>Fixed sample rankings, notices and financial estimates across all channels</span>
+          </div>
+        )}
+        <div className="rank-pair">
+          <section className="panel">
             <div className="panel-header">
               <div>
-                <h2 className="panel-title">Channel Performance &amp; Peak Hours</h2>
+                <h2 className="panel-title">Best sellers</h2>
                 <p className="panel-sub">
-                  Net sales by channel, Cash/UPI split, and busiest IST counter hours
+                  {mode === 'preview' ? 'Sample menu ranking' : 'Walk-in items'} · ranked by units sold
                 </p>
               </div>
-              <div className="chart-tabs" role="tablist" onKeyDown={navigateTabs} aria-label="Chart view">
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={chartTab === 'channels'} tabIndex={chartTab === 'channels' ? 0 : -1}
-                  className={`chart-tab${chartTab === 'channels' ? ' active' : ''}`}
-                  onClick={() => setChartTab('channels')}
-                >
-                  Channel Mix
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={chartTab === 'tender'} tabIndex={chartTab === 'tender' ? 0 : -1}
-                  className={`chart-tab${chartTab === 'tender' ? ' active' : ''}`}
-                  onClick={() => setChartTab('tender')}
-                >
-                  Cash / UPI
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={chartTab === 'hours'} tabIndex={chartTab === 'hours' ? 0 : -1}
-                  className={`chart-tab${chartTab === 'hours' ? ' active' : ''}`}
-                  onClick={() => setChartTab('hours')}
-                >
-                  Peak Hours
-                </button>
-              </div>
+              <button type="button" className="link-btn" onClick={() => setDetail('items')}>
+                View all
+              </button>
             </div>
-
-            {chartTab === 'channels' && (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-                {totalRecordedChannels > 0 && (
-                  <div>
-                    <div style={{ display: 'flex', height: 10, borderRadius: 'var(--round)', overflow: 'hidden', background: 'var(--border)', gap: 2 }}>
-                      {data.coverage.channels.map((row) => {
-                        const share = ((row.netSalesPaise ?? 0) / totalRecordedChannels) * 100;
-                        if (share <= 0) return null;
-                        const bg = row.channel === 'walk_in' ? 'var(--accent)' : row.channel === 'zomato' ? 'var(--yellow)' : 'var(--amber)';
-                        return <div key={row.channel} style={{ width: `${share}%`, background: bg }} title={`${row.label}: ${Math.round(share)}%`} />;
-                      })}
-                    </div>
-                  </div>
-                )}
-
-                <div className="bar-chart">
-                  {data.coverage.channels.map((row) => {
-                    const pct =
-                      row.netSalesPaise !== null && totalRecordedChannels > 0
-                        ? Math.round((row.netSalesPaise / maxChannelSales) * 100)
-                        : 0;
-                    const pill = channelStatusPill(row.status);
-                    return (
-                      <div key={row.channel} className="bar-row">
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                          <strong>{row.label}</strong>
-                        </div>
-                        {row.status === 'recorded' ? (
-                          <div className="bar-track" aria-hidden="true">
-                            <div
-                              className={row.channel === 'walk_in' ? 'bar-fill-orange' : 'bar-fill-amber'}
-                              style={{ width: `${pct}%` }}
-                            />
-                          </div>
-                        ) : (
-                          <div style={{ fontSize: '0.78rem', color: 'var(--ink-muted)' }}>
-                            {row.status === 'inactive'
-                              ? 'Not activated in Settings / Delivery'
-                              : row.status === 'before_start'
-                                ? 'Date is before configured start date'
-                                : row.status === 'missing_report'
-                                  ? 'No entry logged yet for this date'
-                                  : row.status === 'closed'
-                                    ? 'Marked closed for this date'
-                                    : 'Verified ₹0 for this date'}
-                          </div>
-                        )}
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, justifyContent: 'flex-end' }}>
-                          {row.status === 'recorded' && (
-                            <span className="bar-val">
-                              {formatInr(row.netSalesPaise)}
-                              {row.orders !== null ? ` (${row.orders})` : ''}
-                            </span>
-                          )}
-                          <span className={pill.className}>{pill.label}</span>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-
-            {chartTab === 'tender' && (
-              <div>
-                {data.cashUpiSplit.status === 'unavailable' ? (
-                  <div className="empty-box">{data.cashUpiSplit.note}</div>
-                ) : (
-                  <div className="bar-chart">
-                    {(() => {
-                      const cash = data.cashUpiSplit.cashPaise ?? 0;
-                      const upi = data.cashUpiSplit.upiPaise ?? 0;
-                      const total = Math.max(1, cash + upi);
-                      const cashPct = Math.round((cash / total) * 100);
-                      const upiPct = Math.round((upi / total) * 100);
-                      return (
-                        <>
-                          <div className="bar-row">
-                            <span>Cash ({cashPct}%)</span>
-                            <div className="bar-track" aria-hidden="true">
-                              <div className="bar-fill-amber" style={{ width: `${cashPct}%` }} />
-                            </div>
-                            <span className="bar-val">{formatInr(cash)}</span>
-                          </div>
-                          <div className="bar-row">
-                            <span>UPI ({upiPct}%)</span>
-                            <div className="bar-track" aria-hidden="true">
-                              <div className="bar-fill-orange" style={{ width: `${upiPct}%` }} />
-                            </div>
-                            <span className="bar-val">{formatInr(upi)}</span>
-                          </div>
-                        </>
-                      );
-                    })()}
-                  </div>
-                )}
-              </div>
-            )}
-
-            {chartTab === 'hours' && (
-              <div>
-                {data.peakHours.buckets.length === 0 ? (
-                  <div className="empty-box">{data.peakHours.note}</div>
-                ) : (
-                  <div className="hour-tiles-grid">
-                    {data.peakHours.buckets.map((bucket) => {
-                      const pct = Math.round((bucket.netSalesPaise / maxHourSales) * 100);
-                      const isPeak = pct >= 80;
-                      return (
-                        <div key={bucket.hourLabel} className="hour-tile">
-                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.76rem', color: 'var(--ink-muted)' }}>
-                            <strong>{bucket.hourLabel}</strong>
-                            <span style={{ color: isPeak ? 'var(--accent-deep)' : 'var(--amber)', fontWeight: 700 }}>
-                              {bucket.orders} ord
-                            </span>
-                          </div>
-                          <div style={{ fontSize: '1.05rem', fontWeight: 800, fontVariantNumeric: 'tabular-nums' }}>
-                            {formatInr(bucket.netSalesPaise)}
-                          </div>
-                          <div style={{ height: 5, borderRadius: 'var(--round)', background: 'var(--border)', overflow: 'hidden' }}>
-                            <div
-                              style={{
-                                height: '100%',
-                                width: `${Math.max(8, pct)}%`,
-                                background: isPeak ? 'var(--accent)' : 'var(--amber)',
-                                borderRadius: 'var(--round)',
-                              }}
-                            />
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
+            {!data.items.top.length ? (
+              <div className="empty-box">{data.items.note}</div>
+            ) : (
+              data.items.top.map((item) => (
+                <button
+                  key={item.itemId}
+                  type="button"
+                  className="best-row"
+                  onClick={() => setDetail('items')}
+                >
+                  <ProductImage name={item.name} />
+                  <span>
+                    <strong>{item.name}</strong>
+                    <span className="rank-bar">
+                      <i
+                        style={{
+                          width:
+                            (100 * item.units) / Math.max(1, ...data.items.top.map((i) => i.units)) + '%',
+                        }}
+                      />
+                    </span>
+                  </span>
+                  <span>
+                    <b>{item.units} units</b>
+                    <small>
+                      {item.orders} orders · {formatInr(item.netSalesPaise)}
+                    </small>
+                  </span>
+                </button>
+              ))
             )}
           </section>
-
           <section aria-label="Customer rankings">
             <div className="panel">
               <div className="panel-header">
                 <div>
-                  <h2 className="panel-title">Most Frequent Walk-in Customers</h2>
+                  <h2 className="panel-title">Walk-in regulars</h2>
                   <p className="panel-sub">{data.walkIns.rankingRuleNote}</p>
                 </div>
                 <button type="button" className="link-btn" onClick={() => setDetail('walkins')}>
@@ -518,15 +341,17 @@ export default function DashboardClient({ initialData }: { initialData: Dashboar
                     </thead>
                     <tbody>
                       {data.walkIns.top.map((cust) => (
-                        <tr
-                          key={cust.customerId}
-                          className="clickable"
-                          onClick={() => setDetail('walkins')}
-                        >
-                          <td><button type="button" className="row-link">{cust.name}</button></td>
+                        <tr key={cust.customerId} className="clickable" onClick={() => setDetail('walkins')}>
+                          <td>
+                            <button type="button" className="row-link">
+                              {cust.name}
+                            </button>
+                          </td>
                           <td className="num">{cust.visitDays}</td>
                           <td className="num">{cust.linkedBills}</td>
-                          <td className="num"><strong>{formatInr(cust.totalSpendPaise)}</strong></td>
+                          <td className="num">
+                            <strong>{formatInr(cust.totalSpendPaise)}</strong>
+                          </td>
                         </tr>
                       ))}
                     </tbody>
@@ -536,35 +361,11 @@ export default function DashboardClient({ initialData }: { initialData: Dashboar
             </div>
           </section>
         </div>
-
-        <aside className="context-rail" aria-label="Attention and financial snapshots">
-          <h2 className="panel-title">Sales summary</h2>
-            <button
-              type="button"
-              className="kpi-card hero-sales"
-              onClick={() => setDetail('today')}
-            >
-              <div className="kpi-label">
-                <span>Today’s Net Sales</span>
-                {data.coverage.status === 'partial' && (
-                  <span style={{ background: 'var(--glass)', padding: '2px 8px', borderRadius: 'var(--round)', fontSize: '0.7rem' }}>
-                    Partial
-                  </span>
-                )}
-              </div>
-              <div style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', gap: 10 }}>
-                <div className="kpi-value">{formatInr(data.kpis.todayNetSalesPaise)}</div>
-                <svg aria-hidden="true" width="76" height="28" viewBox="0 0 76 28" fill="none">
-                  <path d="M2 24 C14 22, 18 14, 30 16 C42 18, 48 8, 60 10 L74 4" stroke="var(--surface)" strokeWidth="2.2" strokeLinecap="round" />
-                  <circle cx="74" cy="4" r="2.8" fill="var(--surface)" />
-                </svg>
-              </div>
-              <div className="kpi-sub">{data.kpis.todaySameWeekdayNote}</div>
-            </button>
+        <div className="analytics-bottom">
           <section className="panel">
             <div className="panel-header">
               <div>
-                <h2 className="panel-title">Items Needing Attention</h2>
+                <h2 className="panel-title">Needs attention</h2>
                 <p className="panel-sub">{data.attention.count} active notice(s)</p>
               </div>
               <button type="button" className="link-btn" onClick={() => setDetail('attention')}>
@@ -600,14 +401,31 @@ export default function DashboardClient({ initialData }: { initialData: Dashboar
               <div>
                 <div className="metric-row">
                   <span>Operating Profit (Est.)</span>
-                  <strong style={{ color: 'var(--amber)' }}>{formatInr(data.monthlyPerformance.operatingProfitPaise)}</strong>
+                  <strong style={{ color: 'var(--amber)' }}>
+                    {formatInr(data.monthlyPerformance.operatingProfitPaise)}
+                  </strong>
                 </div>
                 <div className="metric-row">
                   <span>Operating Margin</span>
                   <strong>{data.monthlyPerformance.operatingMarginPct}%</strong>
                 </div>
-                <div style={{ height: 6, borderRadius: 'var(--round)', background: 'var(--border)', margin: '4px 0 8px', overflow: 'hidden' }}>
-                  <div style={{ height: '100%', width: `${Math.max(0, Math.min(100, data.monthlyPerformance.operatingMarginPct ?? 0))}%`, background: 'var(--amber)', borderRadius: 'var(--round)' }} />
+                <div
+                  style={{
+                    height: 6,
+                    borderRadius: 'var(--round)',
+                    background: 'var(--border)',
+                    margin: '4px 0 8px',
+                    overflow: 'hidden',
+                  }}
+                >
+                  <div
+                    style={{
+                      height: '100%',
+                      width: `${Math.max(0, Math.min(100, data.monthlyPerformance.operatingMarginPct ?? 0))}%`,
+                      background: 'var(--amber)',
+                      borderRadius: 'var(--round)',
+                    }}
+                  />
                 </div>
                 <div className="metric-row">
                   <span>Expenses &amp; Overhead</span>
@@ -639,10 +457,31 @@ export default function DashboardClient({ initialData }: { initialData: Dashboar
                   <span>Actual Ad Spend</span>
                   <strong>{formatInr(data.growth.totalSpendPaise)}</strong>
                 </div>
+                {data.growth.totalBudgetPaise != null &&
+                  data.growth.totalBudgetPaise > 0 &&
+                  data.growth.totalSpendPaise != null && (
+                    <>
+                      <span className="rank-bar">
+                        <i
+                          style={{
+                            width:
+                              Math.min(
+                                100,
+                                (100 * data.growth.totalSpendPaise) / data.growth.totalBudgetPaise,
+                              ) + '%',
+                          }}
+                        />
+                      </span>
+                      <small>
+                        {Math.round((100 * data.growth.totalSpendPaise) / data.growth.totalBudgetPaise)}% of
+                        budget spent
+                      </small>
+                    </>
+                  )}
               </div>
             )}
           </section>
-        </aside>
+        </div>
       </div>
 
       <dialog
@@ -658,7 +497,7 @@ export default function DashboardClient({ initialData }: { initialData: Dashboar
             {detail === 'walkins' && 'Walk-in Customers & Loyalty'}
             {detail === 'monthly' && 'Monthly Performance (Estimated)'}
             {detail === 'growth' && 'Ad Spend & Attributed Orders'}
-            {detail === 'attention' && 'Items Needing Attention'}
+            {detail === 'attention' && 'Needs attention'}
           </h1>
           <button type="button" className="link-btn" onClick={() => setDetail(null)}>
             Close
@@ -669,7 +508,7 @@ export default function DashboardClient({ initialData }: { initialData: Dashboar
           {detail === 'today' && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
               <p style={{ margin: 0, fontSize: '0.88rem' }}>{data.coverage.headline}</p>
-              <section className="table-wrapper" tabIndex={0}  aria-label="Channel breakdown">
+              <section className="table-wrapper" tabIndex={0} aria-label="Channel breakdown">
                 <table className="data-table">
                   <thead>
                     <tr>
@@ -704,7 +543,7 @@ export default function DashboardClient({ initialData }: { initialData: Dashboar
                 <div className="empty-box">{data.items.note}</div>
               ) : (
                 <>
-                  <section className="table-wrapper" tabIndex={0}  aria-label="Full item rankings">
+                  <section className="table-wrapper" tabIndex={0} aria-label="Full item rankings">
                     <table className="data-table">
                       <thead>
                         <tr>
@@ -771,7 +610,7 @@ export default function DashboardClient({ initialData }: { initialData: Dashboar
                     <span>Mature 30-day repeat cohort</span>
                     <strong>{data.walkIns.repeat30DayCohortPct}%</strong>
                   </div>
-                  <section className="table-wrapper" tabIndex={0}  aria-label="Full walk-in rankings">
+                  <section className="table-wrapper" tabIndex={0} aria-label="Full walk-in rankings">
                     <table className="data-table">
                       <thead>
                         <tr>
@@ -811,15 +650,31 @@ export default function DashboardClient({ initialData }: { initialData: Dashboar
                   <p style={{ margin: 0, fontSize: '0.84rem', color: 'var(--ink-muted)' }}>
                     {data.monthlyPerformance.note}
                   </p>
-                  <div className="metric-row"><span>Revenue</span><strong>{formatInr(data.monthlyPerformance.revenuePaise)}</strong></div>
-                  <div className="metric-row"><span>Estimated Ingredient &amp; Packaging COGS</span><strong>{formatInr(data.monthlyPerformance.cogsPaise)}</strong></div>
-                  <div className="metric-row"><span>Platform Fees</span><strong>{formatInr(data.monthlyPerformance.platformFeesPaise)}</strong></div>
-                  <div className="metric-row"><span>Ad Spend</span><strong>{formatInr(data.monthlyPerformance.adSpendPaise)}</strong></div>
-                  <div className="metric-row"><span>Shared Overhead</span><strong>{formatInr(data.monthlyPerformance.overheadPaise)}</strong></div>
+                  <div className="metric-row">
+                    <span>Revenue</span>
+                    <strong>{formatInr(data.monthlyPerformance.revenuePaise)}</strong>
+                  </div>
+                  <div className="metric-row">
+                    <span>Estimated Ingredient &amp; Packaging COGS</span>
+                    <strong>{formatInr(data.monthlyPerformance.cogsPaise)}</strong>
+                  </div>
+                  <div className="metric-row">
+                    <span>Platform Fees</span>
+                    <strong>{formatInr(data.monthlyPerformance.platformFeesPaise)}</strong>
+                  </div>
+                  <div className="metric-row">
+                    <span>Ad Spend</span>
+                    <strong>{formatInr(data.monthlyPerformance.adSpendPaise)}</strong>
+                  </div>
+                  <div className="metric-row">
+                    <span>Shared Overhead</span>
+                    <strong>{formatInr(data.monthlyPerformance.overheadPaise)}</strong>
+                  </div>
                   <div className="metric-row">
                     <span>Operating Profit (Est.)</span>
                     <strong>
-                      {formatInr(data.monthlyPerformance.operatingProfitPaise)} ({data.monthlyPerformance.operatingMarginPct}%)
+                      {formatInr(data.monthlyPerformance.operatingProfitPaise)} (
+                      {data.monthlyPerformance.operatingMarginPct}%)
                     </strong>
                   </div>
                 </>
@@ -832,7 +687,7 @@ export default function DashboardClient({ initialData }: { initialData: Dashboar
               {data.growth.status === 'unavailable' ? (
                 <div className="empty-box">{data.growth.note}</div>
               ) : (
-                <section className="table-wrapper" tabIndex={0}  aria-label="Growth platforms">
+                <section className="table-wrapper" tabIndex={0} aria-label="Growth platforms">
                   <table className="data-table">
                     <thead>
                       <tr>
@@ -850,7 +705,9 @@ export default function DashboardClient({ initialData }: { initialData: Dashboar
                           <td className="num">{formatInr(p.budgetPaise)}</td>
                           <td className="num">{formatInr(p.spendPaise)}</td>
                           <td className="num">{p.attributedOrders}</td>
-                          <td>{p.attributionSource} · {p.breakEvenStatus}</td>
+                          <td>
+                            {p.attributionSource} · {p.breakEvenStatus}
+                          </td>
                         </tr>
                       ))}
                     </tbody>
