@@ -1,5 +1,7 @@
 'use client';
 
+import { PagedItems } from './WorkspaceUI';
+
 import { useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import AppShell, { formatInr } from '@/components/AppShell';
@@ -204,13 +206,13 @@ export default function DeliveryClient({ initialData }: { initialData: DeliveryW
             </p>
           </div>
         </div>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 12 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 280px), 1fr))', gap: 12 }}>
           {data.platforms.map((p) => (
             <div
               key={p.platform}
               style={{
                 border: '1px solid var(--border)',
-                borderRadius: 12,
+                borderRadius: 'var(--radius-md)',
                 padding: '14px 16px',
                 display: 'flex',
                 justifyContent: 'space-between',
@@ -224,8 +226,8 @@ export default function DeliveryClient({ initialData }: { initialData: DeliveryW
                   style={{
                     width: 10,
                     height: 10,
-                    borderRadius: 999,
-                    background: p.platform === 'zomato' ? '#ef4444' : '#f97316',
+                    borderRadius: 'var(--round)',
+                    background: p.platform === 'zomato' ? 'var(--yellow)' : 'var(--orange)',
                     flexShrink: 0,
                   }}
                 />
@@ -246,7 +248,7 @@ export default function DeliveryClient({ initialData }: { initialData: DeliveryW
                 />
                 <button
                   type="button"
-                  className={p.isActive ? 'btn-teal' : 'btn-secondary'}
+                  className={p.isActive ? 'btn-amber' : 'btn-secondary'}
                   style={{ minHeight: 34, padding: '4px 12px', fontSize: '0.78rem' }}
                   disabled={busy || !data.migrationApplied}
                   onClick={() => handlePlatformSave(p.platform, !p.isActive, p.startDate)}
@@ -267,8 +269,8 @@ export default function DeliveryClient({ initialData }: { initialData: DeliveryW
           </div>
           <div className="form-grid">
             <div className="field-group">
-              <label className="field-label">Business Date (IST)</label>
-              <input
+              <label htmlFor="delivery-entryDate" className="field-label">Business Date (IST)</label>
+              <input id="delivery-entryDate"
                 type="date"
                 required
                 max={data.todayIst}
@@ -278,8 +280,8 @@ export default function DeliveryClient({ initialData }: { initialData: DeliveryW
               />
             </div>
             <div className="field-group">
-              <label className="field-label">Platform</label>
-              <select
+              <label htmlFor="delivery-entryPlatform" className="field-label">Platform</label>
+              <select id="delivery-entryPlatform"
                 value={entryPlatform}
                 onChange={(e) => {
                   const nextPlat = e.target.value as DeliveryPlatform;
@@ -293,8 +295,8 @@ export default function DeliveryClient({ initialData }: { initialData: DeliveryW
               </select>
             </div>
             <div className="field-group">
-              <label className="field-label">Day Status</label>
-              <select
+              <label htmlFor="delivery-entryStatus" className="field-label">Day Status</label>
+              <select id="delivery-entryStatus"
                 value={entryStatus}
                 onChange={(e) => setEntryStatus(e.target.value as DeliveryEntryStatus)}
                 className="field-select"
@@ -308,8 +310,8 @@ export default function DeliveryClient({ initialData }: { initialData: DeliveryW
             {entryStatus === 'recorded' && (
               <>
                 <div className="field-group">
-                  <label className="field-label">Reported Sales (₹)</label>
-                  <input
+                  <label htmlFor="delivery-entrySalesRupees" className="field-label">Reported Sales (₹)</label>
+                  <input id="delivery-entrySalesRupees"
                     type="number"
                     min="0"
                     step="0.01"
@@ -320,8 +322,8 @@ export default function DeliveryClient({ initialData }: { initialData: DeliveryW
                   />
                 </div>
                 <div className="field-group">
-                  <label className="field-label">Delivered Orders (optional)</label>
-                  <input
+                  <label htmlFor="delivery-entryOrderCount" className="field-label">Delivered Orders (optional)</label>
+                  <input id="delivery-entryOrderCount"
                     type="number"
                     min="0"
                     step="1"
@@ -332,8 +334,8 @@ export default function DeliveryClient({ initialData }: { initialData: DeliveryW
                   />
                 </div>
                 <div className="field-group">
-                  <label className="field-label">Source Label</label>
-                  <input
+                  <label htmlFor="delivery-entrySourceLabel" className="field-label">Source Label</label>
+                  <input id="delivery-entrySourceLabel"
                     type="text"
                     value={entrySourceLabel}
                     onChange={(e) => setEntrySourceLabel(e.target.value)}
@@ -362,7 +364,7 @@ export default function DeliveryClient({ initialData }: { initialData: DeliveryW
         {data.matrix.length === 0 ? (
           <div className="empty-box">No past or current dates in the selected month.</div>
         ) : (
-          <div className="table-wrapper" tabIndex={0} role="region" aria-label="Delivery coverage table">
+          <section className="table-wrapper" tabIndex={0}  aria-label="Delivery coverage table">
             <table className="data-table">
               <thead>
                 <tr>
@@ -371,7 +373,7 @@ export default function DeliveryClient({ initialData }: { initialData: DeliveryW
                   <th style={{ width: '42%' }}>Swiggy</th>
                 </tr>
               </thead>
-              <tbody>
+              <PagedItems table columns={3} filter="Search delivery coverage">
                 {data.matrix.map((row) => {
                   const zPill = cellPill(row.zomato.cellStatus);
                   const sPill = cellPill(row.swiggy.cellStatus);
@@ -421,9 +423,9 @@ export default function DeliveryClient({ initialData }: { initialData: DeliveryW
                     </tr>
                   );
                 })}
-              </tbody>
+              </PagedItems>
             </table>
-          </div>
+          </section>
         )}
       </section>
     </AppShell>

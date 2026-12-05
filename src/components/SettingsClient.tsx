@@ -170,7 +170,7 @@ export default function SettingsClient({ initialData }: { initialData: SettingsI
               Customize header details, visible bill sections, thermal paper width, and footer message for Counter Billing receipts
             </p>
           </div>
-          <span className="status-pill pill-teal">{receipt.paperWidth} Thermal</span>
+          <span className="status-pill pill-amber">{receipt.paperWidth} Thermal</span>
         </div>
 
         {!initialData.receiptMigrationApplied && (
@@ -411,13 +411,13 @@ export default function SettingsClient({ initialData }: { initialData: SettingsI
           </form>
 
           {/* Live Interactive Paper Preview */}
-          <div className="receipt-paper-stage" aria-label="Live receipt preview">
+          <section className="receipt-paper-stage" aria-label="Live receipt preview">
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%', paddingInline: 6 }}>
               <strong style={{ fontSize: '0.8rem', color: 'var(--ink-secondary)' }}>Live Sample Receipt</strong>
               <span className="status-pill pill-muted">{receipt.paperWidth} Preview</span>
             </div>
             <ReceiptPreview bill={SAMPLE_PREVIEW_BILL} settings={receipt} isPreview />
-          </div>
+          </section>
         </div>
       </section>
 
@@ -476,7 +476,7 @@ export default function SettingsClient({ initialData }: { initialData: SettingsI
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
             {platforms.map((p) => (
-              <div key={p.platform} style={{ border: '1px solid var(--border)', borderRadius: 12, padding: '12px 14px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+              <div key={p.platform} style={{ border: '1px solid var(--border)', borderRadius: 'var(--radius-md)', padding: '12px 14px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
                 <div>
                   <strong>{p.label}</strong>
                   <div className="field-hint">Tracking starts: {p.startDate}</div>
@@ -492,7 +492,7 @@ export default function SettingsClient({ initialData }: { initialData: SettingsI
                   />
                   <button
                     type="button"
-                    className={p.isActive ? 'btn-teal' : 'btn-secondary'}
+                    className={p.isActive ? 'btn-amber' : 'btn-secondary'}
                     style={{ minHeight: 34, padding: '4px 12px', fontSize: '0.78rem' }}
                     onClick={() => savePlatform(p, !p.isActive, p.startDate)}
                   >
@@ -519,8 +519,8 @@ export default function SettingsClient({ initialData }: { initialData: SettingsI
                   <span>Database Records</span>
                   <strong>{(initialData.storage.dbBytes / (1024 * 1024)).toFixed(2)} MB / 500 MB ({initialData.storage.dbPct}%)</strong>
                 </div>
-                <div style={{ height: 7, borderRadius: 999, background: '#eef1f5', overflow: 'hidden' }}>
-                  <div style={{ height: '100%', width: `${Math.max(2, Math.min(100, initialData.storage.dbPct))}%`, background: 'var(--teal)', borderRadius: 999 }} />
+                <div style={{ height: 7, borderRadius: 'var(--round)', background: 'var(--border)', overflow: 'hidden' }}>
+                  <div style={{ height: '100%', width: `${Math.max(2, Math.min(100, initialData.storage.dbPct))}%`, background: 'var(--amber)', borderRadius: 'var(--round)' }} />
                 </div>
               </div>
               <div>
@@ -528,8 +528,8 @@ export default function SettingsClient({ initialData }: { initialData: SettingsI
                   <span>Menu Photos &amp; Files</span>
                   <strong>{(initialData.storage.trackedFileBytes / (1024 * 1024)).toFixed(2)} MB / 1024 MB ({initialData.storage.filePct}%)</strong>
                 </div>
-                <div style={{ height: 7, borderRadius: 999, background: '#eef1f5', overflow: 'hidden' }}>
-                  <div style={{ height: '100%', width: `${Math.max(2, Math.min(100, initialData.storage.filePct))}%`, background: 'var(--accent)', borderRadius: 999 }} />
+                <div style={{ height: 7, borderRadius: 'var(--round)', background: 'var(--border)', overflow: 'hidden' }}>
+                  <div style={{ height: '100%', width: `${Math.max(2, Math.min(100, initialData.storage.filePct))}%`, background: 'var(--accent)', borderRadius: 'var(--round)' }} />
                 </div>
               </div>
             </div>

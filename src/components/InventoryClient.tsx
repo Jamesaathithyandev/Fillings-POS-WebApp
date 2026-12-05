@@ -1,5 +1,7 @@
 'use client';
 
+import { PagedItems } from './WorkspaceUI';
+
 import { useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import AppShell, { formatInr } from '@/components/AppShell';
@@ -231,7 +233,7 @@ export default function InventoryClient({ initialData }: { initialData: Inventor
           </div>
 
           <div style={{ marginTop: 14, display: 'flex', justifyContent: 'flex-end' }}>
-            <button type="submit" className="btn-teal" disabled={busy || !data.migrationApplied || data.ingredients.length === 0}>
+            <button type="submit" className="btn-amber" disabled={busy || !data.migrationApplied || data.ingredients.length === 0}>
               Record Movement
             </button>
           </div>
@@ -243,7 +245,7 @@ export default function InventoryClient({ initialData }: { initialData: Inventor
         {data.ingredients.length === 0 ? (
           <div className="empty-box">No ingredients added yet.</div>
         ) : (
-          <div className="table-wrapper" tabIndex={0} role="region" aria-label="Ingredients">
+          <section className="table-wrapper" tabIndex={0}  aria-label="Ingredients">
             <table className="data-table">
               <thead>
                 <tr>
@@ -254,7 +256,7 @@ export default function InventoryClient({ initialData }: { initialData: Inventor
                   <th>Status</th>
                 </tr>
               </thead>
-              <tbody>
+              <PagedItems table columns={5} filter="Search ingredients">
                 {data.ingredients.map((ing) => (
                   <tr key={ing.id}>
                     <td><strong>{ing.name}</strong></td>
@@ -264,9 +266,9 @@ export default function InventoryClient({ initialData }: { initialData: Inventor
                     <td><span className={`status-pill ${ing.isLowStock ? 'pill-warn' : 'pill-ok'}`}>{ing.isLowStock ? 'Low stock' : 'In stock'}</span></td>
                   </tr>
                 ))}
-              </tbody>
+              </PagedItems>
             </table>
-          </div>
+          </section>
         )}
       </section>
 
@@ -303,7 +305,7 @@ export default function InventoryClient({ initialData }: { initialData: Inventor
         {data.recipes.length === 0 ? (
           <div className="empty-box">No recipes linked yet.</div>
         ) : (
-          <div className="table-wrapper" tabIndex={0} role="region" aria-label="Recipes">
+          <section className="table-wrapper" tabIndex={0}  aria-label="Recipes">
             <table className="data-table">
               <thead>
                 <tr>
@@ -314,7 +316,7 @@ export default function InventoryClient({ initialData }: { initialData: Inventor
                   <th className="num">Est. Margin</th>
                 </tr>
               </thead>
-              <tbody>
+              <PagedItems table columns={5} filter="Search recipes">
                 {data.recipes.map((r) => (
                   <tr key={r.menuItemId}>
                     <td><strong>{r.menuItemName}</strong></td>
@@ -324,9 +326,9 @@ export default function InventoryClient({ initialData }: { initialData: Inventor
                     <td className="num"><strong>{formatInr(r.estimatedMarginPaise)}</strong></td>
                   </tr>
                 ))}
-              </tbody>
+              </PagedItems>
             </table>
-          </div>
+          </section>
         )}
       </section>
     </AppShell>

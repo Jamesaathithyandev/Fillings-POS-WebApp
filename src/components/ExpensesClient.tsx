@@ -1,5 +1,7 @@
 'use client';
 
+import { PagedItems } from './WorkspaceUI';
+
 import { useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import AppShell, { formatInr } from '@/components/AppShell';
@@ -121,7 +123,7 @@ export default function ExpensesClient({ initialData }: { initialData: ExpensesW
       {statusMsg && <div role="status" className="alert-banner ok">{statusMsg}</div>}
 
       <section className="kpi-grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))' }}>
-        <div className="kpi-card hero-coral">
+        <div className="kpi-card hero-sales">
           <div className="kpi-label"><span>Month Total ({month})</span></div>
           <div className="kpi-value">{formatInr(data.totalActivePaise)}</div>
           <div className="kpi-sub">Active recorded expenses</div>
@@ -190,7 +192,7 @@ export default function ExpensesClient({ initialData }: { initialData: ExpensesW
         {data.expenses.length === 0 ? (
           <div className="empty-box">No expenses recorded for {month}.</div>
         ) : (
-          <div className="table-wrapper" tabIndex={0} role="region" aria-label="Expenses table">
+          <section className="table-wrapper" tabIndex={0}  aria-label="Expenses table">
             <table className="data-table">
               <thead>
                 <tr>
@@ -203,7 +205,7 @@ export default function ExpensesClient({ initialData }: { initialData: ExpensesW
                   <th>Action</th>
                 </tr>
               </thead>
-              <tbody>
+              <PagedItems table columns={7} filter="Search expenses">
                 {data.expenses.map((exp) => (
                   <tr key={exp.id} style={exp.isVoided ? { opacity: 0.55 } : undefined}>
                     <td><strong>{exp.businessDate}</strong></td>
@@ -238,9 +240,9 @@ export default function ExpensesClient({ initialData }: { initialData: ExpensesW
                     </td>
                   </tr>
                 ))}
-              </tbody>
+              </PagedItems>
             </table>
-          </div>
+          </section>
         )}
       </section>
     </AppShell>

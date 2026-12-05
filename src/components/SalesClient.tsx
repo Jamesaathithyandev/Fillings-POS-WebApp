@@ -1,5 +1,7 @@
 'use client';
 
+import { CategoryIcon, ProductImage, SearchBar, PagedItems, navigateTabs } from './WorkspaceUI';
+
 import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import AppShell, { formatInr } from '@/components/AppShell';
@@ -594,6 +596,13 @@ export default function SalesClient({ initialData }: { initialData: SalesWorkspa
     }
   }
 
+  function jumpToOrder(order: boolean) {
+    setMobileCartOpen(order);
+    const target = document.getElementById(order ? 'current-order' : 'counter-menu');
+    target?.focus({preventScroll:true});
+    target?.scrollIntoView({block:'start'});
+  }
+
   const filteredMenu = data.menuItems.filter((item) => {
     if (categoryFilter !== 'all' && item.categoryId !== categoryFilter) return false;
     if (search.trim() !== '') {
@@ -611,11 +620,11 @@ export default function SalesClient({ initialData }: { initialData: SalesWorkspa
       subtitle={`${businessDate} · ${data.bills.length} bill(s) today · Day ${data.dayStatus.replace('_', ' ')}`}
       controls={
         <>
-          <div className="mode-toggle" role="tablist" aria-label="Counter views">
+          <div className="mode-toggle" role="tablist" onKeyDown={navigateTabs} aria-label="Counter views">
             <button
               type="button"
               role="tab"
-              aria-selected={activeTab === 'new'}
+              aria-selected={activeTab === 'new'} tabIndex={activeTab === 'new' ? 0 : -1}
               className={`mode-btn${activeTab === 'new' ? ' active' : ''}`}
               onClick={() => setActiveTab('new')}
             >
@@ -624,7 +633,7 @@ export default function SalesClient({ initialData }: { initialData: SalesWorkspa
             <button
               type="button"
               role="tab"
-              aria-selected={activeTab === 'held'}
+              aria-selected={activeTab === 'held'} tabIndex={activeTab === 'held' ? 0 : -1}
               className={`mode-btn${activeTab === 'held' ? ' active' : ''}`}
               onClick={() => setActiveTab('held')}
             >
@@ -633,7 +642,7 @@ export default function SalesClient({ initialData }: { initialData: SalesWorkspa
             <button
               type="button"
               role="tab"
-              aria-selected={activeTab === 'history'}
+              aria-selected={activeTab === 'history'} tabIndex={activeTab === 'history' ? 0 : -1}
               className={`mode-btn${activeTab === 'history' ? ' active' : ''}`}
               onClick={() => {
                 setActiveTab('history');
@@ -692,7 +701,7 @@ export default function SalesClient({ initialData }: { initialData: SalesWorkspa
       {activeTab === 'new' && (
         <div className="pos-workspace">
           {/* Left: Product List & Held Queue */}
-          <div className={`primary-stack${mobileCartOpen ? ' counter-hide-mobile' : ''}`}>
+          <div className="primary-stack" id="counter-menu" tabIndex={-1}>
             {data.heldOrders.length > 0 && (
               <section aria-label="Held orders queue">
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
@@ -727,31 +736,15 @@ export default function SalesClient({ initialData }: { initialData: SalesWorkspa
             )}
 
             <div className="pos-toolbar">
-              <search>
-                <div className="pos-search-box">
-                  <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--ink-muted)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                    <circle cx="11" cy="11" r="8" />
-                    <path d="m21 21-4.3-4.3" />
-                  </svg>
-                  <label htmlFor="sales-search" style={{ position: 'absolute', width: 1, height: 1, overflow: 'hidden', clipPath: 'inset(50%)' }}>
-                    Search menu
-                  </label>
-                  <input
-                    id="sales-search"
-                    type="search"
-                    placeholder="Search drinks, snacks, combos…"
-                    value={search}
-                    onChange={(e) => setSearch(e.target.value)}
-                  />
-                </div>
-              </search>
+              <SearchBar id="sales-search" label="Search the counter menu" value={search} onChange={setSearch}/>
 
-              <div className="pos-cat-strip" role="group" aria-label="Menu categories">
+              <fieldset className="pos-cat-strip" aria-label="Menu categories">
                 <button
                   type="button"
                   className={`pos-cat-pill${categoryFilter === 'all' ? ' active' : ''}`}
-                  onClick={() => setCategoryFilter('all')}
+                  aria-pressed={categoryFilter === 'all'} onClick={() => setCategoryFilter('all')}
                 >
+              <CategoryIcon name=""/>
                   All Items
                   <span style={{ opacity: 0.78, fontSize: '0.72rem' }}>({data.menuItems.length})</span>
                 </button>
@@ -762,21 +755,23 @@ export default function SalesClient({ initialData }: { initialData: SalesWorkspa
                       key={cat.id}
                       type="button"
                       className={`pos-cat-pill${categoryFilter === cat.id ? ' active' : ''}`}
-                      onClick={() => setCategoryFilter(cat.id)}
+                      aria-pressed={categoryFilter === cat.id} onClick={() => setCategoryFilter(cat.id)}
                     >
+              <CategoryIcon name={cat.name}/>
                       {cat.name}
                       <span style={{ opacity: 0.78, fontSize: '0.72rem' }}>({cnt})</span>
                     </button>
                   );
                 })}
-              </div>
+              </fieldset>
             </div>
 
             {filteredMenu.length === 0 ? (
               <div className="empty-box">No menu items match this filter.</div>
             ) : (
               <section className="dish-grid" aria-label="Counter menu">
-                {filteredMenu.map((item) => {
+                <PagedItems key={JSON.stringify([search,categoryFilter])}>
+{filteredMenu.map((item) => {
                   const hasModifiers =
                     item.sizes.some((s) => !s.isArchived) ||
                     data.addons.some((a) => item.addonIds.includes(a.id) && a.isAvailable && !a.isArchived);
@@ -790,28 +785,18 @@ export default function SalesClient({ initialData }: { initialData: SalesWorkspa
                       className={`pos-dish-card${!item.isEffectivelyAvailable ? ' unavailable' : ''}`}
                     >
                       <div className="pos-dish-thumb">
-                        {item.photoStorageId ? (
-                          <img src={`/api/menu/photos/${item.photoStorageId}`} alt={item.name} />
-                        ) : (
-                          <svg aria-hidden="true" width="38" height="38" viewBox="0 0 24 24" fill="none" stroke="#c87d55" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-                            <path d="M17 8h1a4 4 0 1 1 0 8h-1" />
-                            <path d="M3 8h14v9a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4Z" />
-                            <line x1="6" x2="6" y1="2" y2="4" />
-                            <line x1="10" x2="10" y1="2" y2="4" />
-                            <line x1="14" x2="14" y1="2" y2="4" />
-                          </svg>
-                        )}
+                        <ProductImage name={item.name} photo={item.photoStorageId}/>
                         <span
                           style={{
                             position: 'absolute',
                             top: 8,
                             left: 8,
-                            background: 'rgba(255,255,255,0.92)',
+                            background: 'var(--surface)',
                             color: 'var(--ink-secondary)',
                             fontSize: '0.68rem',
                             fontWeight: 700,
                             padding: '2px 8px',
-                            borderRadius: 999,
+                            borderRadius: 'var(--round)',
                             border: '1px solid var(--border)',
                           }}
                         >
@@ -822,6 +807,7 @@ export default function SalesClient({ initialData }: { initialData: SalesWorkspa
                       <div style={{ padding: '12px 13px', display: 'flex', flexDirection: 'column', gap: 8, flex: 1 }}>
                         <div>
                           <div style={{ fontWeight: 700, fontSize: '0.93rem', lineHeight: 1.25 }}>{item.name}</div>
+                          {item.description && <p className="dish-description">{item.description}</p>}
                           {(hasModifiers || item.itemType === 'combo') && (
                             <div style={{ fontSize: '0.72rem', color: 'var(--ink-muted)', marginTop: 2 }}>
                               {item.itemType === 'combo' ? 'Combo meal' : 'Customizable'}
@@ -839,20 +825,19 @@ export default function SalesClient({ initialData }: { initialData: SalesWorkspa
                               {item.unavailableReason || 'Sold Out'}
                             </span>
                           ) : plainLine ? (
-                            <div className="qty-stepper" aria-label={`Quantity of ${item.name}`}>
+                            <fieldset className="qty-stepper" aria-label={`Quantity of ${item.name}`}>
                               <button type="button" onClick={() => updateCartQty(plainLine.key, -1)} aria-label={`Decrease ${item.name}`}>−</button>
                               <span>{plainLine.quantity}</span>
                               <button type="button" disabled={!data.migrationApplied} onClick={() => updateCartQty(plainLine.key, 1)} aria-label={`Increase ${item.name}`}>+</button>
-                            </div>
+                            </fieldset>
                           ) : (
                             <button
                               type="button"
-                              className="btn-primary"
+                              className="round-action" aria-label={`Add ${item.name}`}
                               disabled={!data.migrationApplied}
                               onClick={() => handleMenuCardClick(item)}
-                              style={{ minHeight: 32, padding: '4px 12px', fontSize: '0.78rem', borderRadius: 999 }}
                             >
-                              + Add
+                              +
                             </button>
                           )}
                         </div>
@@ -860,12 +845,13 @@ export default function SalesClient({ initialData }: { initialData: SalesWorkspa
                     </article>
                   );
                 })}
-              </section>
+              </PagedItems>
+          </section>
             )}
           </div>
 
           {/* Right: Persistent Cart Details Drawer */}
-          <aside className={`context-rail${!mobileCartOpen ? ' counter-hide-mobile' : ''}`} aria-label="Current order">
+          <aside className="context-rail" id="current-order" tabIndex={-1} aria-label="Current order">
             <section className="panel pos-cart-panel">
               <div className="panel-header" style={{ marginBottom: 0 }}>
                 <div>
@@ -876,7 +862,7 @@ export default function SalesClient({ initialData }: { initialData: SalesWorkspa
                 </div>
                 <div style={{ display: 'flex', gap: 6 }}>
                   {mobileCartOpen && (
-                    <button type="button" className="link-btn" style={{ minHeight: 32, padding: '4px 10px' }} onClick={() => setMobileCartOpen(false)}>
+                    <button type="button" className="link-btn" style={{ minHeight: 32, padding: '4px 10px' }} onClick={() => jumpToOrder(false)}>
                       Menu
                     </button>
                   )}
@@ -888,7 +874,7 @@ export default function SalesClient({ initialData }: { initialData: SalesWorkspa
                 </div>
               </div>
 
-              <div className="mode-toggle" role="group" aria-label="Service type" style={{ width: '100%' }}>
+              <fieldset className="mode-toggle" aria-label="Service type" style={{ width: '100%' }}>
                 <button
                   type="button"
                   className={`mode-btn${orderType === 'dine_in' ? ' active' : ''}`}
@@ -913,10 +899,10 @@ export default function SalesClient({ initialData }: { initialData: SalesWorkspa
                 >
                   Takeaway
                 </button>
-              </div>
+              </fieldset>
 
               {/* Customer Box */}
-              <div style={{ background: 'var(--surface-muted)', border: '1px solid var(--border)', borderRadius: 12, padding: '10px 12px', display: 'flex', flexDirection: 'column', gap: 7 }}>
+              <div style={{ background: 'var(--surface-muted)', border: '1px solid var(--border)', borderRadius: 'var(--radius-md)', padding: '10px 12px', display: 'flex', flexDirection: 'column', gap: 7 }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                   <span style={{ fontSize: '0.76rem', fontWeight: 700, color: 'var(--ink-secondary)' }}>
                     Customer Information
@@ -1006,7 +992,7 @@ export default function SalesClient({ initialData }: { initialData: SalesWorkspa
                 <details style={{ fontSize: '0.75rem', color: 'var(--ink-muted)' }}>
                   <summary style={{ cursor: 'pointer' }}>Optional address &amp; private notes</summary>
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 6 }}>
-                    <input
+                    <input aria-label="Customer address"
                       type="text"
                       placeholder="Address (optional)"
                       value={addressInput}
@@ -1014,7 +1000,7 @@ export default function SalesClient({ initialData }: { initialData: SalesWorkspa
                       className="field-input"
                       style={{ minHeight: 34, padding: '5px 8px', fontSize: '0.8rem' }}
                     />
-                    <input
+                    <input aria-label="Private customer note"
                       type="text"
                       placeholder="Private note (kept off receipts)"
                       value={notesInput}
@@ -1029,18 +1015,19 @@ export default function SalesClient({ initialData }: { initialData: SalesWorkspa
               {/* Cart Items */}
               {cart.length === 0 ? (
                 <div className="empty-box" style={{ textAlign: 'center' }}>
-                  Tap any in-stock item on the left to start an order.
+                  Add an in-stock item to start an order.
                 </div>
               ) : (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                     {cart.map((line) => (
-                      <div key={line.key} style={{ border: '1px solid var(--border)', borderRadius: 11, padding: '9px 10px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                      <div className="bill-line" key={line.key} style={{ border: '1px solid var(--border)', borderRadius: 'var(--radius-md)', padding: '9px 10px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                        <ProductImage name={line.itemName} photo={data.menuItems.find(item=>item.id===line.itemId)?.photoStorageId}/>
                         <div style={{ minWidth: 0 }}>
                           <div style={{ fontWeight: 700, fontSize: '0.84rem' }}>{line.itemName}</div>
                           {line.sizeLabel && <div style={{ color: 'var(--ink-muted)', fontSize: '0.73rem' }}>Size: {line.sizeLabel}</div>}
                           {line.addonLabels.length > 0 && <div style={{ color: 'var(--ink-muted)', fontSize: '0.73rem' }}>+ {line.addonLabels.join(', ')}</div>}
-                          {line.prepNote && <div style={{ color: 'var(--accent-deep)', fontSize: '0.73rem' }}>Note: {line.prepNote}</div>}
+                          {line.prepNote && <div className="note-chip" style={{ color: 'var(--accent-deep)', fontSize: '0.73rem' }}>Note: {line.prepNote}</div>}
                           <div style={{ fontSize: '0.78rem', marginTop: 3, fontWeight: 600 }}>
                             {formatInr(line.unitPricePaise)} × {line.quantity} = <strong>{formatInr(line.unitPricePaise * line.quantity)}</strong>
                           </div>
@@ -1061,7 +1048,7 @@ export default function SalesClient({ initialData }: { initialData: SalesWorkspa
                   </div>
 
                   {/* Discount / Packaging / Loyalty */}
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 7, background: 'var(--surface-muted)', padding: '9px 11px', borderRadius: 10 }}>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 7, background: 'var(--surface-muted)', padding: '9px 11px', borderRadius: 'var(--radius-sm)' }}>
                     <div style={{ display: 'flex', gap: 6, alignItems: 'center', justifyContent: 'space-between', fontSize: '0.78rem' }}>
                       <label htmlFor="disc-val" style={{ fontWeight: 600 }}>Discount</label>
                       <div style={{ display: 'flex', gap: 6 }}>
@@ -1141,16 +1128,16 @@ export default function SalesClient({ initialData }: { initialData: SalesWorkspa
                     {discountPaise > 0 && <div className="metric-row" style={{ padding: '4px 0', color: 'var(--ok)' }}><span>Discount</span><span>−{formatInr(discountPaise)}</span></div>}
                     {packagingChargePaise > 0 && <div className="metric-row" style={{ padding: '4px 0' }}><span>Packaging (Takeaway)</span><span>+{formatInr(packagingChargePaise)}</span></div>}
                     {loyaltyDiscountPaise > 0 && <div className="metric-row" style={{ padding: '4px 0', color: 'var(--ok)' }}><span>Loyalty ({redeemPoints} pts)</span><span>−{formatInr(loyaltyDiscountPaise)}</span></div>}
-                    <div className="metric-row" style={{ fontSize: '1.12rem', padding: '8px 0 4px' }}>
+                    <div className="metric-row bill-total" style={{ fontSize: '1.12rem', padding: '8px 0 4px' }}>
                       <strong>Amount Due</strong>
                       <strong style={{ color: 'var(--accent-deep)' }}>{formatInr(payableTotalPaise)}</strong>
                     </div>
                   </div>
 
-                  <div className="mode-toggle" role="group" aria-label="Payment tender" style={{ width: '100%' }}>
+                  <fieldset className="mode-toggle" aria-label="Payment tender" style={{ width: '100%' }}>
                     <button type="button" className={`mode-btn${tender === 'cash' ? ' active' : ''}`} style={{ flex: 1 }} onClick={() => setTender('cash')}>Cash</button>
                     <button type="button" className={`mode-btn${tender === 'upi' ? ' active' : ''}`} style={{ flex: 1 }} onClick={() => setTender('upi')}>UPI</button>
-                  </div>
+                  </fieldset>
 
                   {tender === 'cash' ? (
                     <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
@@ -1166,7 +1153,7 @@ export default function SalesClient({ initialData }: { initialData: SalesWorkspa
                         className="field-input"
                         style={{ minHeight: 38, flex: 1, fontSize: '0.84rem' }}
                       />
-                      <span className="status-pill pill-teal">{formatInr(changePaise)} change</span>
+                      <span className="status-pill pill-amber">{formatInr(changePaise)} change</span>
                     </div>
                   ) : (
                     <label style={{ fontSize: '0.82rem', display: 'flex', gap: 8, alignItems: 'center', cursor: 'pointer' }}>
@@ -1175,7 +1162,7 @@ export default function SalesClient({ initialData }: { initialData: SalesWorkspa
                     </label>
                   )}
 
-                  <div style={{ display: 'grid', gridTemplateColumns: 'auto 1fr 1.25fr', gap: 7 }}>
+                  <div className="pay-actions">
                     <button
                       type="button"
                       className="btn-secondary"
@@ -1186,7 +1173,7 @@ export default function SalesClient({ initialData }: { initialData: SalesWorkspa
                     </button>
                     <button
                       type="button"
-                      className="btn-teal"
+                      className="btn-amber"
                       disabled={busy || !data.migrationApplied || (tender === 'upi' && !upiConfirmed)}
                       onClick={() => submitCheckout(false)}
                     >
@@ -1249,23 +1236,14 @@ export default function SalesClient({ initialData }: { initialData: SalesWorkspa
             </div>
             <div className="control-group">
               <label htmlFor="hist-search">Search</label>
-              <input
-                id="hist-search"
-                type="search"
-                placeholder="FC-..., name, or phone…"
-                value={historyQuery}
-                onChange={(e) => {
-                  setHistoryQuery(e.target.value);
-                  searchHistory(e.target.value);
-                }}
-              />
+              <SearchBar id="hist-search" label="Bill number, name or phone" value={historyQuery} onChange={value=>{setHistoryQuery(value); searchHistory(value);}}/>
             </div>
           </div>
 
           {historyBills.length === 0 ? (
             <div className="empty-box">No matching bills found.</div>
           ) : (
-            <div className="table-wrapper" tabIndex={0} role="region" aria-label="Bill history table">
+            <section className="table-wrapper" tabIndex={0}  aria-label="Bill history table">
               <table className="data-table">
                 <thead>
                   <tr>
@@ -1278,7 +1256,7 @@ export default function SalesClient({ initialData }: { initialData: SalesWorkspa
                     <th>Actions</th>
                   </tr>
                 </thead>
-                <tbody>
+                <PagedItems key={historyQuery} table columns={7}>
                   {historyBills.map((bill) => (
                     <tr key={bill.id}>
                       <td><strong>{bill.billNumber}</strong></td>
@@ -1315,14 +1293,14 @@ export default function SalesClient({ initialData }: { initialData: SalesWorkspa
                       </td>
                     </tr>
                   ))}
-                </tbody>
+                </PagedItems>
               </table>
-            </div>
+            </section>
           )}
         </section>
       )}
 
-      {activeTab === 'new' && !mobileCartOpen && (
+      {activeTab === 'new' && (
         <div className="mobile-cart-bar">
           <div>
             <strong>{totalItemCount} item(s)</strong> · {formatInr(payableTotalPaise)}
@@ -1331,21 +1309,25 @@ export default function SalesClient({ initialData }: { initialData: SalesWorkspa
             type="button"
             className="btn-primary"
             style={{ minHeight: 34, padding: '5px 14px' }}
-            onClick={() => setMobileCartOpen(true)}
+            onClick={() => jumpToOrder(!mobileCartOpen)}
           >
-            View Order
+            {mobileCartOpen ? 'View menu' : 'View order'}
           </button>
         </div>
       )}
 
       {/* Modifier / Prep Note Picker */}
       {pickingItem && (
-        <dialog open className="detail-dialog" aria-labelledby="pick-title">
+        <dialog ref={el => { if (el && !el.open) el.showModal(); }} onCancel={()=>setPickingItem(null)} className="detail-dialog" aria-labelledby="pick-title">
           <div className="dialog-head">
             <h1 id="pick-title">{editingLineKey ? `Edit ${pickingItem.name}` : pickingItem.name}</h1>
             <button type="button" className="link-btn" onClick={() => setPickingItem(null)}>Cancel</button>
           </div>
           <div className="dialog-body" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+            <div className="pick-summary">
+              <ProductImage name={pickingItem.name} photo={pickingItem.photoStorageId}/>
+              <div><strong>{formatInr(pickingItem.walkInPricePaise)}</strong><p>{pickingItem.categoryName}</p>{pickingItem.description}</div>
+            </div>
             {pickingItem.sizes.filter((s) => !s.isArchived).length > 0 && (
               <div>
                 <div className="field-label" style={{ marginBottom: 6 }}>Size</div>

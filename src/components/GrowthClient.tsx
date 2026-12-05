@@ -1,5 +1,7 @@
 'use client';
 
+import { PagedItems } from './WorkspaceUI';
+
 import { useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import AppShell, { formatInr } from '@/components/AppShell';
@@ -94,7 +96,7 @@ export default function GrowthClient({ initialData }: { initialData: GrowthWorks
       {statusMsg && <div role="status" className="alert-banner ok">{statusMsg}</div>}
 
       <section className="kpi-grid">
-        <div className="kpi-card hero-teal">
+        <div className="kpi-card hero-amber">
           <div className="kpi-label"><span>Planned Budget ({month})</span></div>
           <div className="kpi-value">{formatInr(data.totalPlannedBudgetPaise)}</div>
           <div className="kpi-sub">Total campaign allocation</div>
@@ -167,7 +169,7 @@ export default function GrowthClient({ initialData }: { initialData: GrowthWorks
         {data.campaigns.length === 0 ? (
           <div className="empty-box">No campaigns planned for {month}.</div>
         ) : (
-          <div className="table-wrapper" tabIndex={0} role="region" aria-label="Growth campaigns table">
+          <section className="table-wrapper" tabIndex={0}  aria-label="Growth campaigns table">
             <table className="data-table">
               <thead>
                 <tr>
@@ -179,7 +181,7 @@ export default function GrowthClient({ initialData }: { initialData: GrowthWorks
                   <th>Verification</th>
                 </tr>
               </thead>
-              <tbody>
+              <PagedItems table columns={6} filter="Search campaigns">
                 {data.campaigns.map((c) => (
                   <tr key={c.id}>
                     <td style={{ textTransform: 'capitalize' }}>{c.platform.replace('_', '-')}</td>
@@ -195,9 +197,9 @@ export default function GrowthClient({ initialData }: { initialData: GrowthWorks
                     </td>
                   </tr>
                 ))}
-              </tbody>
+              </PagedItems>
             </table>
-          </div>
+          </section>
         )}
       </section>
     </AppShell>

@@ -1,15 +1,16 @@
 'use client';
 
 import Link from 'next/link';
-import { useState, type ReactNode } from 'react';
+import { useState, useRef, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import { APP_NAV, type NavGroup } from '@/lib/nav';
 
-const NAV_ICONS: Record<string, string> = {
+export const NAV_ICONS: Record<string, string> = {
   '/': 'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
   '/sales': 'M3 5h18v11H3z M9 20h6 M12 16v4',
   '/menu': 'M4 17a8 8 0 0 1 16 0 M2 18h20 M12 6V4',
-  '/delivery': 'M2 6h12v10H2z M14 9h4l4 5v2h-8 M7 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4 M18 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4',
+  '/delivery':
+    'M2 6h12v10H2z M14 9h4l4 5v2h-8 M7 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4 M18 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4',
   '/customers': 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8 M4 21a8 8 0 0 1 16 0',
   '/expenses': 'M5 3h14v18l-3-2-4 2-4-2-3 2z M8 8h8 M8 12h6',
   '/growth': 'M3 18l7-7 4 3 7-9 M15 5h6v6',
@@ -55,92 +56,136 @@ export default function AppShell({
     }
   }
 
+  const drawer = useRef<HTMLDialogElement>(null);
+  const sidebar = (
+    <aside className="left-rail" aria-label="Workspace navigation">
+      <button
+        className="drawer-close"
+        type="button"
+        aria-label="Close navigation"
+        onClick={() => drawer.current?.close()}
+      >
+        ×
+      </button>
+      <Link className="brand-mark" href="/" onClick={() => drawer.current?.close()}>
+        <span className="brand-dot" aria-hidden="true">
+          f.
+        </span>
+        <div>
+          <div className="brand-title">Fillings Cafe</div>
+          <div className="brand-sub">Owner POS</div>
+        </div>
+      </Link>
+
+      <nav className="nav-sections" aria-label="Primary">
+        {GROUPS.map((group) => {
+          const items = APP_NAV.filter((entry) => entry.group === group);
+          return (
+            <div key={group}>
+              <div className="nav-group-label">{group}</div>
+              <ul className="nav-list">
+                {items.map((item) => {
+                  const isCurrent = item.href === activePath;
+                  return (
+                    <li key={item.href}>
+                      <Link
+                        href={item.href}
+                        onClick={() => drawer.current?.close()}
+                        className={`nav-item${isCurrent ? ' active' : ''}`}
+                        aria-current={isCurrent ? 'page' : undefined}
+                      >
+                        <svg
+                          aria-hidden="true"
+                          width="18"
+                          height="18"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="1.8"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        >
+                          <path d={NAV_ICONS[item.href]} />
+                        </svg>
+                        <span>{item.name}</span>
+                      </Link>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          );
+        })}
+      </nav>
+
+      <div className="rail-footer">
+        <div className="owner-badge">
+          <span className="owner-avatar" aria-hidden="true">
+            FC
+          </span>
+          <div style={{ minWidth: 0 }}>
+            <div
+              style={{
+                fontSize: '0.9rem',
+                fontWeight: 900,
+                whiteSpace: 'nowrap',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+              }}
+            >
+              Cafe Owner
+            </div>
+            <div style={{ fontSize: '0.78rem' }}>INR · IST</div>
+          </div>
+        </div>
+        <button
+          type="button"
+          className="link-btn"
+          style={{ minHeight: 32, padding: '4px 9px', fontSize: '0.75rem' }}
+          disabled={signingOut}
+          onClick={handleLogout}
+        >
+          {signingOut ? '…' : 'Sign out'}
+        </button>
+      </div>
+    </aside>
+  );
   return (
     <div className="app-shell">
-      <aside className="left-rail" aria-label="Workspace navigation">
-        <Link className="brand-mark" href="/">
-          <span className="brand-dot" aria-hidden="true">f.</span>
-          <div>
-            <div className="brand-title">Fillings Cafe</div>
-            <div className="brand-sub">Owner POS</div>
-          </div>
-        </Link>
-
-        <nav className="nav-sections" aria-label="Primary">
-          {GROUPS.map((group) => {
-            const items = APP_NAV.filter((entry) => entry.group === group);
-            return (
-              <div key={group}>
-                <div className="nav-group-label">{group}</div>
-                <ul className="nav-list">
-                  {items.map((item) => {
-                    const isCurrent = item.href === activePath;
-                    return (
-                      <li key={item.href}>
-                        <Link
-                          href={item.href}
-                          className={`nav-item${isCurrent ? ' active' : ''}`}
-                          aria-current={isCurrent ? 'page' : undefined}
-                        >
-                          <svg
-                            aria-hidden="true"
-                            width="18"
-                            height="18"
-                            viewBox="0 0 24 24"
-                            fill="none"
-                            stroke="currentColor"
-                            strokeWidth="1.8"
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                          >
-                            <path d={NAV_ICONS[item.href]} />
-                          </svg>
-                          <span>{item.name}</span>
-                        </Link>
-                      </li>
-                    );
-                  })}
-                </ul>
-              </div>
-            );
-          })}
-        </nav>
-
-        <div className="rail-footer">
-          <div className="owner-badge">
-            <span className="owner-avatar" aria-hidden="true">FC</span>
-            <div style={{ minWidth: 0 }}>
-              <div style={{ fontSize: '0.8rem', fontWeight: 700, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                Cafe Owner
-              </div>
-              <div style={{ fontSize: '0.7rem', color: 'var(--ink-muted)' }}>INR · IST</div>
-            </div>
-          </div>
-          <button
-            type="button"
-            className="link-btn"
-            style={{ minHeight: 32, padding: '4px 9px', fontSize: '0.75rem' }}
-            disabled={signingOut}
-            onClick={handleLogout}
-          >
-            {signingOut ? '…' : 'Sign out'}
-          </button>
-        </div>
-      </aside>
+      {sidebar}
+      <dialog
+        ref={drawer}
+        id="workspace-nav"
+        aria-label="Workspace navigation"
+        className="drawer no-print"
+        onPointerDown={(event) => {
+          if (event.target === drawer.current) drawer.current?.close();
+        }}
+      >
+        {sidebar}
+      </dialog>
 
       <div className="main-column">
         <header className="topbar">
+          <button
+            className="drawer-open"
+            type="button"
+            aria-label="Open navigation"
+            aria-controls="workspace-nav"
+            aria-haspopup="dialog"
+            onClick={() => drawer.current?.showModal()}
+          >
+            <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24">
+              <path stroke="currentColor" strokeWidth="2" strokeLinecap="round" d="M4 6h16M4 12h16M4 18h16" />
+            </svg>
+          </button>
           <div className="topbar-title">
             <h1>{title}</h1>
             <p>{subtitle}</p>
           </div>
-          <div className="topbar-controls">
-            {controls}
-          </div>
+          <div className="topbar-controls">{controls}</div>
         </header>
-        <main className="page-content">
-          {children}
-        </main>
+        <main className="page-content">{children}</main>
       </div>
 
       <nav className="mobile-bottom-bar no-print" aria-label="Quick navigation">

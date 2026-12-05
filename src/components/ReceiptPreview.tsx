@@ -32,7 +32,7 @@ export default function ReceiptPreview({
 }) {
   const hrStyle = {
     border: 0,
-    borderTop: `1px ${settings.dividerStyle === 'solid' ? 'solid' : 'dashed'} #1f2937`,
+    borderTop: `1px ${settings.dividerStyle === 'solid' ? 'solid' : 'dashed'} var(--ink)`,
     margin: '8px 0',
   };
   const align = settings.headerAlignment === 'left' ? 'left' : 'center';
@@ -161,7 +161,7 @@ export default function ReceiptPreview({
           fontSize: '13px',
           marginTop: 5,
           paddingTop: 4,
-          borderTop: `1px ${settings.dividerStyle === 'solid' ? 'solid' : 'dashed'} #1f2937`,
+          borderTop: `1px ${settings.dividerStyle === 'solid' ? 'solid' : 'dashed'} var(--ink)`,
         }}
       >
         <span>TOTAL</span>

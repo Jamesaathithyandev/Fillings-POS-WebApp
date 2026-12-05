@@ -1,0 +1,29 @@
+{
+  "skills": {
+    "shadcn": {
+      "computedHash": "9c37b8142ce6b755f010f2893d6561f7e60f2be7bd28491684287e1aa6fb28ff",
+      "installMode": "copy",
+      "source": "Pythoughts-labs/react-frontend-skills",
+      "sourceType": "github",
+      "ref": "d21b8fc0588601020c15e618446be9ac0ac5fc45",
+      "skillPath": "skills/shadcn/SKILL.md"
+    },
+    "tailwind": {
+      "computedHash": "48970e0d3348c1785a161f63d7ea3ad3d11d4b0bf0c050e3b2b842ae77ec70e3",
+      "installMode": "copy",
+      "source": "Pythoughts-labs/react-frontend-skills",
+      "sourceType": "github",
+      "ref": "d21b8fc0588601020c15e618446be9ac0ac5fc45",
+      "skillPath": "skills/tailwind/SKILL.md"
+    },
+    "ui-design": {
+      "computedHash": "143fbe4d8ff7e11b81dc0e32bdc20c67118c3ace111a94a162a5efcdb733f13a",
+      "installMode": "copy",
+      "source": "Pythoughts-labs/react-frontend-skills",
+      "sourceType": "github",
+      "ref": "d21b8fc0588601020c15e618446be9ac0ac5fc45",
+      "skillPath": "skills/ui-design/SKILL.md"
+    }
+  },
+  "version": 2
+}

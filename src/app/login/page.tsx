@@ -47,13 +47,13 @@ export default function LoginPage() {
           </span>
           Fillings Cafe
         </span>
-        <h1>Every big thing<br />starts small.</h1>
-        <p>Log in to manage counter billing, daily sales, and cafe operations.</p>
+        <h1>A fresh start<br />at Fillings Cafe.</h1>
+        <p>Open the counter and catch up on daily sales.</p>
       </div>
 
       <section className="login-card" aria-labelledby="login-heading">
         <h2 id="login-heading">Log in to your account</h2>
-        <p className="login-card-sub">Single-owner POS workspace · INR · IST</p>
+        <p className="login-card-sub">Owner access · Fillings Cafe</p>
 
         <form onSubmit={handleSubmit} className="login-form">
           <div className="field-group">
@@ -62,7 +62,7 @@ export default function LoginPage() {
             </label>
             <div className="input-with-icon">
               <span className="input-icon-left" aria-hidden="true">
-                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+                <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
                   <rect width="20" height="16" x="2" y="4" rx="2" />
                   <path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7" />
                 </svg>
@@ -86,7 +86,7 @@ export default function LoginPage() {
             </label>
             <div className="input-with-icon">
               <span className="input-icon-left" aria-hidden="true">
-                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+                <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
                   <rect width="18" height="11" x="3" y="11" rx="2" ry="2" />
                   <path d="M7 11V7a5 5 0 0 1 10 0v4" />
                 </svg>

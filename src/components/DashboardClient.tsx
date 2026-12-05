@@ -1,5 +1,7 @@
 'use client';
 
+import { DashboardIntro, ProductImage, PagedItems, navigateTabs } from './WorkspaceUI';
+
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
@@ -175,7 +177,7 @@ export default function DashboardClient({ initialData }: { initialData: Dashboar
             </select>
           </div>
 
-          <div className="mode-toggle" role="group" aria-label="Data view mode">
+          <fieldset className="mode-toggle" aria-label="Data view mode">
             <button
               type="button"
               className={`mode-btn${mode === 'live' ? ' active' : ''}`}
@@ -190,7 +192,7 @@ export default function DashboardClient({ initialData }: { initialData: Dashboar
             >
               Sample
             </button>
-          </div>
+          </fieldset>
 
           <Link href="/sales" className="btn-primary">
             Open Counter
@@ -215,6 +217,36 @@ export default function DashboardClient({ initialData }: { initialData: Dashboar
 
       <div className="workspace-grid">
         <div className="primary-stack">
+          <DashboardIntro/>
+            <div className="panel">
+              <div className="panel-header">
+                <div>
+                  <h2 className="panel-title">Most Ordered Items</h2>
+                  <p className="panel-sub">{data.items.rankingRuleNote}</p>
+                </div>
+                <button type="button" className="link-btn" onClick={() => setDetail('items')}>
+                  View all
+                </button>
+              </div>
+
+              {data.items.top.length === 0 ? (
+                <div className="empty-box">{data.items.note}</div>
+              ) : (
+                <div className="featured-grid">
+                  {data.items.top.map((item, idx) => (
+                    <button type="button" key={item.itemId} className="featured-item" onClick={() => setDetail('items')}>
+                      <ProductImage name={item.name}/>
+                      <span>
+                        <strong>{idx+1}. {item.name}</strong>
+                        <small>{item.units} units · {item.orders} orders</small>
+                        <b>{formatInr(item.netSalesPaise)} in sales</b>
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
           <section className="coverage-strip" aria-label="Day status and channel coverage">
             <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
               <span className={statusInfo.className}>
@@ -231,41 +263,20 @@ export default function DashboardClient({ initialData }: { initialData: Dashboar
           </section>
 
           <section className="kpi-grid" aria-label="Primary sales metrics">
-            <button
-              type="button"
-              className="kpi-card hero-coral"
-              onClick={() => setDetail('today')}
-            >
-              <div className="kpi-label">
-                <span>Today’s Net Sales</span>
-                {data.coverage.status === 'partial' && (
-                  <span style={{ background: 'rgba(255,255,255,0.2)', padding: '2px 8px', borderRadius: 999, fontSize: '0.7rem' }}>
-                    Partial
-                  </span>
-                )}
-              </div>
-              <div style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', gap: 10 }}>
-                <div className="kpi-value">{formatInr(data.kpis.todayNetSalesPaise)}</div>
-                <svg aria-hidden="true" width="76" height="28" viewBox="0 0 76 28" fill="none">
-                  <path d="M2 24 C14 22, 18 14, 30 16 C42 18, 48 8, 60 10 L74 4" stroke="rgba(255,255,255,0.85)" strokeWidth="2.2" strokeLinecap="round" />
-                  <circle cx="74" cy="4" r="2.8" fill="#ffffff" />
-                </svg>
-              </div>
-              <div className="kpi-sub">{data.kpis.todaySameWeekdayNote}</div>
-            </button>
+
 
             <button type="button" className="kpi-card" onClick={() => setDetail('monthly')}>
               <div className="kpi-label">
                 <span>Month-to-Date Sales</span>
-                <span className="status-pill pill-teal">MTD</span>
+                <span className="status-pill pill-amber">MTD</span>
               </div>
               <div style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', gap: 10 }}>
                 <div className="kpi-value">{formatInr(data.kpis.mtdNetSalesPaise)}</div>
                 <svg aria-hidden="true" width="60" height="24" viewBox="0 0 60 24" fill="none">
-                  <rect x="4" y="14" width="7" height="9" rx="2" fill="#d1fae5" />
-                  <rect x="16" y="10" width="7" height="13" rx="2" fill="#99f6e4" />
-                  <rect x="28" y="12" width="7" height="11" rx="2" fill="#5eead4" />
-                  <rect x="40" y="6" width="7" height="17" rx="2" fill="#0f5b66" />
+                  <rect x="4" y="14" width="7" height="9" rx="2" fill="var(--surface-warm)" />
+                  <rect x="16" y="10" width="7" height="13" rx="2" fill="var(--yellow)" />
+                  <rect x="28" y="12" width="7" height="11" rx="2" fill="var(--orange)" />
+                  <rect x="40" y="6" width="7" height="17" rx="2" fill="var(--accent-deep)" />
                 </svg>
               </div>
               <div className="kpi-sub">{data.kpis.mtdMomNote}</div>
@@ -305,11 +316,11 @@ export default function DashboardClient({ initialData }: { initialData: Dashboar
                   Net sales by channel, Cash/UPI split, and busiest IST counter hours
                 </p>
               </div>
-              <div className="chart-tabs" role="tablist" aria-label="Chart view">
+              <div className="chart-tabs" role="tablist" onKeyDown={navigateTabs} aria-label="Chart view">
                 <button
                   type="button"
                   role="tab"
-                  aria-selected={chartTab === 'channels'}
+                  aria-selected={chartTab === 'channels'} tabIndex={chartTab === 'channels' ? 0 : -1}
                   className={`chart-tab${chartTab === 'channels' ? ' active' : ''}`}
                   onClick={() => setChartTab('channels')}
                 >
@@ -318,7 +329,7 @@ export default function DashboardClient({ initialData }: { initialData: Dashboar
                 <button
                   type="button"
                   role="tab"
-                  aria-selected={chartTab === 'tender'}
+                  aria-selected={chartTab === 'tender'} tabIndex={chartTab === 'tender' ? 0 : -1}
                   className={`chart-tab${chartTab === 'tender' ? ' active' : ''}`}
                   onClick={() => setChartTab('tender')}
                 >
@@ -327,7 +338,7 @@ export default function DashboardClient({ initialData }: { initialData: Dashboar
                 <button
                   type="button"
                   role="tab"
-                  aria-selected={chartTab === 'hours'}
+                  aria-selected={chartTab === 'hours'} tabIndex={chartTab === 'hours' ? 0 : -1}
                   className={`chart-tab${chartTab === 'hours' ? ' active' : ''}`}
                   onClick={() => setChartTab('hours')}
                 >
@@ -340,11 +351,11 @@ export default function DashboardClient({ initialData }: { initialData: Dashboar
               <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
                 {totalRecordedChannels > 0 && (
                   <div>
-                    <div style={{ display: 'flex', height: 10, borderRadius: 999, overflow: 'hidden', background: '#eef1f5', gap: 2 }}>
+                    <div style={{ display: 'flex', height: 10, borderRadius: 'var(--round)', overflow: 'hidden', background: 'var(--border)', gap: 2 }}>
                       {data.coverage.channels.map((row) => {
                         const share = ((row.netSalesPaise ?? 0) / totalRecordedChannels) * 100;
                         if (share <= 0) return null;
-                        const bg = row.channel === 'walk_in' ? 'var(--accent)' : row.channel === 'zomato' ? '#ef4444' : 'var(--teal)';
+                        const bg = row.channel === 'walk_in' ? 'var(--accent)' : row.channel === 'zomato' ? 'var(--yellow)' : 'var(--amber)';
                         return <div key={row.channel} style={{ width: `${share}%`, background: bg }} title={`${row.label}: ${Math.round(share)}%`} />;
                       })}
                     </div>
@@ -366,7 +377,7 @@ export default function DashboardClient({ initialData }: { initialData: Dashboar
                         {row.status === 'recorded' ? (
                           <div className="bar-track" aria-hidden="true">
                             <div
-                              className={row.channel === 'walk_in' ? 'bar-fill-orange' : 'bar-fill-teal'}
+                              className={row.channel === 'walk_in' ? 'bar-fill-orange' : 'bar-fill-amber'}
                               style={{ width: `${pct}%` }}
                             />
                           </div>
@@ -416,7 +427,7 @@ export default function DashboardClient({ initialData }: { initialData: Dashboar
                           <div className="bar-row">
                             <span>Cash ({cashPct}%)</span>
                             <div className="bar-track" aria-hidden="true">
-                              <div className="bar-fill-teal" style={{ width: `${cashPct}%` }} />
+                              <div className="bar-fill-amber" style={{ width: `${cashPct}%` }} />
                             </div>
                             <span className="bar-val">{formatInr(cash)}</span>
                           </div>
@@ -448,20 +459,20 @@ export default function DashboardClient({ initialData }: { initialData: Dashboar
                         <div key={bucket.hourLabel} className="hour-tile">
                           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.76rem', color: 'var(--ink-muted)' }}>
                             <strong>{bucket.hourLabel}</strong>
-                            <span style={{ color: isPeak ? 'var(--accent-deep)' : 'var(--teal)', fontWeight: 700 }}>
+                            <span style={{ color: isPeak ? 'var(--accent-deep)' : 'var(--amber)', fontWeight: 700 }}>
                               {bucket.orders} ord
                             </span>
                           </div>
                           <div style={{ fontSize: '1.05rem', fontWeight: 800, fontVariantNumeric: 'tabular-nums' }}>
                             {formatInr(bucket.netSalesPaise)}
                           </div>
-                          <div style={{ height: 5, borderRadius: 999, background: '#e2e8f0', overflow: 'hidden' }}>
+                          <div style={{ height: 5, borderRadius: 'var(--round)', background: 'var(--border)', overflow: 'hidden' }}>
                             <div
                               style={{
                                 height: '100%',
                                 width: `${Math.max(8, pct)}%`,
-                                background: isPeak ? 'var(--accent)' : 'var(--teal)',
-                                borderRadius: 999,
+                                background: isPeak ? 'var(--accent)' : 'var(--amber)',
+                                borderRadius: 'var(--round)',
                               }}
                             />
                           </div>
@@ -474,58 +485,7 @@ export default function DashboardClient({ initialData }: { initialData: Dashboar
             )}
           </section>
 
-          <section className="rankings-grid" aria-label="Overview rankings">
-            <div className="panel">
-              <div className="panel-header">
-                <div>
-                  <h2 className="panel-title">Most Ordered Items</h2>
-                  <p className="panel-sub">{data.items.rankingRuleNote}</p>
-                </div>
-                <button type="button" className="link-btn" onClick={() => setDetail('items')}>
-                  View all
-                </button>
-              </div>
-
-              {data.items.top.length === 0 ? (
-                <div className="empty-box">{data.items.note}</div>
-              ) : (
-                <div className="table-wrapper" tabIndex={0} role="region" aria-label="Most ordered items">
-                  <table className="data-table">
-                    <caption>Top 5 items by units sold and distinct orders</caption>
-                    <thead>
-                      <tr>
-                        <th>Item</th>
-                        <th className="num">Units</th>
-                        <th className="num">Orders</th>
-                        <th className="num">Sales</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {data.items.top.map((item, idx) => (
-                        <tr
-                          key={item.itemId}
-                          className="clickable"
-                          onClick={() => setDetail('items')}
-                        >
-                          <td>
-                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-                              <span style={{ width: 20, height: 20, borderRadius: 6, background: idx === 0 ? 'var(--accent-soft)' : 'var(--surface-muted)', color: idx === 0 ? 'var(--accent-deep)' : 'var(--ink-muted)', fontSize: '0.72rem', fontWeight: 700, display: 'inline-grid', placeItems: 'center' }}>
-                                {idx + 1}
-                              </span>
-                              <strong>{item.name}</strong>
-                            </span>
-                          </td>
-                          <td className="num">{item.units}</td>
-                          <td className="num">{item.orders}</td>
-                          <td className="num"><strong>{formatInr(item.netSalesPaise)}</strong></td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </div>
-
+          <section aria-label="Customer rankings">
             <div className="panel">
               <div className="panel-header">
                 <div>
@@ -540,10 +500,10 @@ export default function DashboardClient({ initialData }: { initialData: Dashboar
               {data.walkIns.top.length === 0 ? (
                 <div className="empty-box">{data.walkIns.note}</div>
               ) : (
-                <div
+                <section
                   className="table-wrapper"
                   tabIndex={0}
-                  role="region"
+
                   aria-label="Most frequent walk-in customers"
                 >
                   <table className="data-table">
@@ -563,7 +523,7 @@ export default function DashboardClient({ initialData }: { initialData: Dashboar
                           className="clickable"
                           onClick={() => setDetail('walkins')}
                         >
-                          <td><strong>{cust.name}</strong></td>
+                          <td><button type="button" className="row-link">{cust.name}</button></td>
                           <td className="num">{cust.visitDays}</td>
                           <td className="num">{cust.linkedBills}</td>
                           <td className="num"><strong>{formatInr(cust.totalSpendPaise)}</strong></td>
@@ -571,13 +531,36 @@ export default function DashboardClient({ initialData }: { initialData: Dashboar
                       ))}
                     </tbody>
                   </table>
-                </div>
+                </section>
               )}
             </div>
           </section>
         </div>
 
         <aside className="context-rail" aria-label="Attention and financial snapshots">
+          <h2 className="panel-title">Sales summary</h2>
+            <button
+              type="button"
+              className="kpi-card hero-sales"
+              onClick={() => setDetail('today')}
+            >
+              <div className="kpi-label">
+                <span>Today’s Net Sales</span>
+                {data.coverage.status === 'partial' && (
+                  <span style={{ background: 'var(--glass)', padding: '2px 8px', borderRadius: 'var(--round)', fontSize: '0.7rem' }}>
+                    Partial
+                  </span>
+                )}
+              </div>
+              <div style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', gap: 10 }}>
+                <div className="kpi-value">{formatInr(data.kpis.todayNetSalesPaise)}</div>
+                <svg aria-hidden="true" width="76" height="28" viewBox="0 0 76 28" fill="none">
+                  <path d="M2 24 C14 22, 18 14, 30 16 C42 18, 48 8, 60 10 L74 4" stroke="var(--surface)" strokeWidth="2.2" strokeLinecap="round" />
+                  <circle cx="74" cy="4" r="2.8" fill="var(--surface)" />
+                </svg>
+              </div>
+              <div className="kpi-sub">{data.kpis.todaySameWeekdayNote}</div>
+            </button>
           <section className="panel">
             <div className="panel-header">
               <div>
@@ -617,14 +600,14 @@ export default function DashboardClient({ initialData }: { initialData: Dashboar
               <div>
                 <div className="metric-row">
                   <span>Operating Profit (Est.)</span>
-                  <strong style={{ color: 'var(--teal)' }}>{formatInr(data.monthlyPerformance.operatingProfitPaise)}</strong>
+                  <strong style={{ color: 'var(--amber)' }}>{formatInr(data.monthlyPerformance.operatingProfitPaise)}</strong>
                 </div>
                 <div className="metric-row">
                   <span>Operating Margin</span>
                   <strong>{data.monthlyPerformance.operatingMarginPct}%</strong>
                 </div>
-                <div style={{ height: 6, borderRadius: 999, background: '#eef1f5', margin: '4px 0 8px', overflow: 'hidden' }}>
-                  <div style={{ height: '100%', width: `${Math.max(0, Math.min(100, data.monthlyPerformance.operatingMarginPct ?? 0))}%`, background: 'var(--teal)', borderRadius: 999 }} />
+                <div style={{ height: 6, borderRadius: 'var(--round)', background: 'var(--border)', margin: '4px 0 8px', overflow: 'hidden' }}>
+                  <div style={{ height: '100%', width: `${Math.max(0, Math.min(100, data.monthlyPerformance.operatingMarginPct ?? 0))}%`, background: 'var(--amber)', borderRadius: 'var(--round)' }} />
                 </div>
                 <div className="metric-row">
                   <span>Expenses &amp; Overhead</span>
@@ -686,7 +669,7 @@ export default function DashboardClient({ initialData }: { initialData: Dashboar
           {detail === 'today' && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
               <p style={{ margin: 0, fontSize: '0.88rem' }}>{data.coverage.headline}</p>
-              <div className="table-wrapper" tabIndex={0} role="region" aria-label="Channel breakdown">
+              <section className="table-wrapper" tabIndex={0}  aria-label="Channel breakdown">
                 <table className="data-table">
                   <thead>
                     <tr>
@@ -707,7 +690,7 @@ export default function DashboardClient({ initialData }: { initialData: Dashboar
                     ))}
                   </tbody>
                 </table>
-              </div>
+              </section>
               <div className="empty-box">{data.cashUpiSplit.note}</div>
             </div>
           )}
@@ -721,7 +704,7 @@ export default function DashboardClient({ initialData }: { initialData: Dashboar
                 <div className="empty-box">{data.items.note}</div>
               ) : (
                 <>
-                  <div className="table-wrapper" tabIndex={0} role="region" aria-label="Full item rankings">
+                  <section className="table-wrapper" tabIndex={0}  aria-label="Full item rankings">
                     <table className="data-table">
                       <thead>
                         <tr>
@@ -733,7 +716,7 @@ export default function DashboardClient({ initialData }: { initialData: Dashboar
                           <th>Sold Out</th>
                         </tr>
                       </thead>
-                      <tbody>
+                      <PagedItems table columns={6} filter="Search items">
                         {data.items.all.map((item) => (
                           <tr key={item.itemId}>
                             <td>{item.name}</td>
@@ -748,9 +731,9 @@ export default function DashboardClient({ initialData }: { initialData: Dashboar
                             <td>{item.soldOutTime ?? 'In stock'}</td>
                           </tr>
                         ))}
-                      </tbody>
+                      </PagedItems>
                     </table>
-                  </div>
+                  </section>
                   <div>
                     <h2 style={{ fontSize: '0.92rem', margin: '8px 0 6px' }}>Common Item Pairs</h2>
                     {data.items.pairs.map((p) => (
@@ -788,7 +771,7 @@ export default function DashboardClient({ initialData }: { initialData: Dashboar
                     <span>Mature 30-day repeat cohort</span>
                     <strong>{data.walkIns.repeat30DayCohortPct}%</strong>
                   </div>
-                  <div className="table-wrapper" tabIndex={0} role="region" aria-label="Full walk-in rankings">
+                  <section className="table-wrapper" tabIndex={0}  aria-label="Full walk-in rankings">
                     <table className="data-table">
                       <thead>
                         <tr>
@@ -800,7 +783,7 @@ export default function DashboardClient({ initialData }: { initialData: Dashboar
                           <th>Loyalty</th>
                         </tr>
                       </thead>
-                      <tbody>
+                      <PagedItems table columns={6} filter="Search walk-ins">
                         {data.walkIns.all.map((c) => (
                           <tr key={c.customerId}>
                             <td>{c.name}</td>
@@ -811,9 +794,9 @@ export default function DashboardClient({ initialData }: { initialData: Dashboar
                             <td>{c.rewardProgressLabel}</td>
                           </tr>
                         ))}
-                      </tbody>
+                      </PagedItems>
                     </table>
-                  </div>
+                  </section>
                 </>
               )}
             </div>
@@ -849,7 +832,7 @@ export default function DashboardClient({ initialData }: { initialData: Dashboar
               {data.growth.status === 'unavailable' ? (
                 <div className="empty-box">{data.growth.note}</div>
               ) : (
-                <div className="table-wrapper" tabIndex={0} role="region" aria-label="Growth platforms">
+                <section className="table-wrapper" tabIndex={0}  aria-label="Growth platforms">
                   <table className="data-table">
                     <thead>
                       <tr>
@@ -872,7 +855,7 @@ export default function DashboardClient({ initialData }: { initialData: Dashboar
                       ))}
                     </tbody>
                   </table>
-                </div>
+                </section>
               )}
             </div>
           )}

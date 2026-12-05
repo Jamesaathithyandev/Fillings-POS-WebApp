@@ -1,5 +1,7 @@
 'use client';
 
+import { PagedItems } from './WorkspaceUI';
+
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import AppShell, { formatInr } from '@/components/AppShell';
@@ -72,7 +74,7 @@ export default function ReportsClient({ initialData }: { initialData: ReportsPay
           <div className="kpi-value">{formatInr(p.cogsPaise + p.adSpendPaise + p.otherOperatingExpensesPaise)}</div>
           <div className="kpi-sub">COGS, ad spend &amp; expenses</div>
         </div>
-        <div className="kpi-card hero-teal">
+        <div className="kpi-card hero-amber">
           <div className="kpi-label"><span>Estimated Operating Profit</span></div>
           <div className="kpi-value">{formatInr(p.estimatedOperatingProfitPaise)}</div>
           <div className="kpi-sub">{p.operatingMarginPct !== null ? `${p.operatingMarginPct}% operating margin` : 'Margin unavailable'}</div>
@@ -93,11 +95,11 @@ export default function ReportsClient({ initialData }: { initialData: ReportsPay
         <div className="metric-row"><span>Other Operating Expenses</span><strong>−{formatInr(p.otherOperatingExpensesPaise)}</strong></div>
         <div className="metric-row" style={{ fontSize: '1.05rem', paddingTop: 12 }}>
           <strong>Estimated Operating Profit</strong>
-          <strong style={{ color: 'var(--teal)' }}>
+          <strong style={{ color: 'var(--amber)' }}>
             {formatInr(p.estimatedOperatingProfitPaise)} {p.operatingMarginPct !== null ? `(${p.operatingMarginPct}%)` : ''}
           </strong>
         </div>
-        <div style={{ marginTop: 12, padding: '10px 12px', background: 'var(--surface-muted)', borderRadius: 10, fontSize: '0.78rem', color: 'var(--ink-muted)' }}>
+        <div style={{ marginTop: 12, padding: '10px 12px', background: 'var(--surface-muted)', borderRadius: 'var(--radius-sm)', fontSize: '0.78rem', color: 'var(--ink-muted)' }}>
           <div><strong>Included:</strong> {p.included.join(' · ')}</div>
           <div style={{ marginTop: 2 }}><strong>Not included:</strong> {p.missing.join(' · ')}</div>
         </div>
@@ -108,7 +110,7 @@ export default function ReportsClient({ initialData }: { initialData: ReportsPay
         {data.dailyRows.length === 0 ? (
           <div className="empty-box">No sales records in this date range.</div>
         ) : (
-          <div className="table-wrapper" tabIndex={0} role="region" aria-label="Daily sales register">
+          <section className="table-wrapper" tabIndex={0}  aria-label="Daily sales register">
             <table className="data-table">
               <thead>
                 <tr>
@@ -121,7 +123,7 @@ export default function ReportsClient({ initialData }: { initialData: ReportsPay
                   <th className="num">Total Recorded</th>
                 </tr>
               </thead>
-              <tbody>
+              <PagedItems table columns={7} filter="Search daily sales">
                 {data.dailyRows.map((r) => (
                   <tr key={r.businessDate}>
                     <td><strong>{r.businessDate}</strong></td>
@@ -133,9 +135,9 @@ export default function ReportsClient({ initialData }: { initialData: ReportsPay
                     <td className="num"><strong>{formatInr(r.totalRecordedPaise)}</strong></td>
                   </tr>
                 ))}
-              </tbody>
+              </PagedItems>
             </table>
-          </div>
+          </section>
         )}
       </section>
     </AppShell>

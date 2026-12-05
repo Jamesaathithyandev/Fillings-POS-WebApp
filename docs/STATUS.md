@@ -1,6 +1,6 @@
 # Current state
 
-Modernized multi-page UI, Receipt Design System in Settings (`011_receipt_settings.sql`), and Sales & Counter V2 are ready for owner review on desktop and mobile.
+The red and orange workspace redesign across all 11 routes, Receipt Design System in Settings (`011_receipt_settings.sql`), and Sales & Counter V2 are ready for owner review on desktop and mobile.
 
 | Area | State |
 | --- | --- |

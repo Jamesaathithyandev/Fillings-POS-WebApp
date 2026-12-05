@@ -1,5 +1,7 @@
 'use client';
 
+import { PagedItems, SearchBar } from './WorkspaceUI';
+
 import { useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import AppShell, { formatInr } from '@/components/AppShell';
@@ -106,16 +108,7 @@ export default function CustomersClient({ initialData }: { initialData: Customer
         <>
           <div className="control-group">
             <label htmlFor="cust-search">Search</label>
-            <input
-              id="cust-search"
-              type="search"
-              placeholder="Name or phone…"
-              value={search}
-              onChange={(e) => {
-                setSearch(e.target.value);
-                refreshDirectory(e.target.value);
-              }}
-            />
+            <SearchBar id="cust-search" label="Name or phone" value={search} onChange={value=>{setSearch(value); refreshDirectory(value);}}/>
           </div>
 
           <button
@@ -196,7 +189,7 @@ export default function CustomersClient({ initialData }: { initialData: Customer
                 No customer profiles yet. Add a customer here or directly while finishing a bill on Counter Billing.
               </div>
             ) : (
-              <div className="table-wrapper" tabIndex={0} role="region" aria-label="Customer directory table">
+              <section className="table-wrapper" tabIndex={0}  aria-label="Customer directory table">
                 <table className="data-table">
                   <thead>
                     <tr>
@@ -208,7 +201,7 @@ export default function CustomersClient({ initialData }: { initialData: Customer
                       <th>Last Visit</th>
                     </tr>
                   </thead>
-                  <tbody>
+                  <PagedItems key={search} table columns={6}>
                     {data.customers.map((c) => (
                       <tr key={c.id} className="clickable" onClick={() => openHistory(c.id)}>
                         <td>
@@ -217,7 +210,7 @@ export default function CustomersClient({ initialData }: { initialData: Customer
                               style={{
                                 width: 32,
                                 height: 32,
-                                borderRadius: 999,
+                                borderRadius: 'var(--round)',
                                 background: 'var(--accent-soft)',
                                 color: 'var(--accent-deep)',
                                 fontWeight: 800,
@@ -230,7 +223,7 @@ export default function CustomersClient({ initialData }: { initialData: Customer
                               {getInitials(c.name)}
                             </span>
                             <div>
-                              <strong>{c.name}</strong>
+                              <button type="button" className="row-link">{c.name}</button>
                               <div className="field-hint">{c.loyaltyBalance ?? 0} pts</div>
                             </div>
                           </div>
@@ -242,9 +235,9 @@ export default function CustomersClient({ initialData }: { initialData: Customer
                         <td>{c.lastVisitDate ?? '—'}</td>
                       </tr>
                     ))}
-                  </tbody>
+                  </PagedItems>
                 </table>
-              </div>
+              </section>
             )}
           </section>
         </div>

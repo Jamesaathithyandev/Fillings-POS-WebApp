@@ -1,5 +1,7 @@
 'use client';
 
+import { CategoryIcon, ProductImage, SearchBar, PagedItems } from './WorkspaceUI';
+
 import { useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import AppShell from '@/components/AppShell';
@@ -331,18 +333,12 @@ export default function MenuClient({ initialData }: { initialData: MenuPayload }
         <>
           <div className="control-group">
             <label htmlFor="menu-search">Search</label>
-            <input
-              id="menu-search"
-              type="search"
-              placeholder="Item or alias…"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-            />
+            <SearchBar id="menu-search" label="Item or alias" value={search} onChange={setSearch}/>
           </div>
 
           <button
             type="button"
-            className={showArchived ? 'btn-teal' : 'btn-secondary'}
+            className={showArchived ? 'btn-amber' : 'btn-secondary'}
             onClick={() => setShowArchived((prev) => !prev)}
           >
             {showArchived ? 'Showing Archived' : 'Show Archived'}
@@ -375,8 +371,9 @@ export default function MenuClient({ initialData }: { initialData: MenuPayload }
         <button
           type="button"
           className={`pos-cat-pill${categoryFilter === 'all' ? ' active' : ''}`}
-          onClick={() => setCategoryFilter('all')}
+          aria-pressed={categoryFilter === 'all'} onClick={() => setCategoryFilter('all')}
         >
+              <CategoryIcon name=""/>
           All Categories ({data.items.filter((i) => (showArchived ? i.isArchived : !i.isArchived)).length})
         </button>
         {activeCategories.map((cat) => (
@@ -384,8 +381,9 @@ export default function MenuClient({ initialData }: { initialData: MenuPayload }
             key={cat.id}
             type="button"
             className={`pos-cat-pill${categoryFilter === cat.id ? ' active' : ''}`}
-            onClick={() => setCategoryFilter(cat.id)}
+            aria-pressed={categoryFilter === cat.id} onClick={() => setCategoryFilter(cat.id)}
           >
+              <CategoryIcon name={cat.name}/>
             {cat.name}
           </button>
         ))}
@@ -398,7 +396,7 @@ export default function MenuClient({ initialData }: { initialData: MenuPayload }
             <button type="button" className="link-btn" onClick={() => setPanelMode('none')}>Cancel</button>
           </div>
           <div style={{ display: 'flex', gap: 10 }}>
-            <input
+            <input aria-label="Category name"
               type="text"
               required
               placeholder="e.g. Cold Coffee"
@@ -419,7 +417,7 @@ export default function MenuClient({ initialData }: { initialData: MenuPayload }
             <button type="button" className="link-btn" onClick={() => setPanelMode('none')}>Cancel</button>
           </div>
           <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-            <input
+            <input aria-label="Add-on name"
               type="text"
               required
               placeholder="e.g. Oat Milk"
@@ -428,7 +426,7 @@ export default function MenuClient({ initialData }: { initialData: MenuPayload }
               className="field-input"
               style={{ flex: 1, minWidth: 180 }}
             />
-            <input
+            <input aria-label="Add-on price"
               type="number"
               min="0"
               step="0.01"
@@ -453,41 +451,41 @@ export default function MenuClient({ initialData }: { initialData: MenuPayload }
 
           <div className="form-grid">
             <div className="field-group">
-              <label className="field-label">Item Name</label>
-              <input type="text" required value={itemName} onChange={(e) => setItemName(e.target.value)} className="field-input" />
+              <label htmlFor="menu-itemName" className="field-label">Item Name</label>
+              <input id="menu-itemName" type="text" required value={itemName} onChange={(e) => setItemName(e.target.value)} className="field-input" />
             </div>
             <div className="field-group">
-              <label className="field-label">Category</label>
-              <select value={itemCategoryId} onChange={(e) => setItemCategoryId(e.target.value)} className="field-select">
+              <label htmlFor="menu-itemCategoryId" className="field-label">Category</label>
+              <select id="menu-itemCategoryId" value={itemCategoryId} onChange={(e) => setItemCategoryId(e.target.value)} className="field-select">
                 {activeCategories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
               </select>
             </div>
             <div className="field-group">
-              <label className="field-label">Type</label>
-              <select value={itemType} onChange={(e) => setItemType(e.target.value as MenuItemType)} className="field-select">
+              <label htmlFor="menu-itemType" className="field-label">Type</label>
+              <select id="menu-itemType" value={itemType} onChange={(e) => setItemType(e.target.value as MenuItemType)} className="field-select">
                 <option value="standard">Standard Item</option>
                 <option value="combo">Combo</option>
               </select>
             </div>
             <div className="field-group">
-              <label className="field-label">Walk-in Price (₹)</label>
-              <input type="number" min="0" step="0.01" required value={walkInRupees} onChange={(e) => setWalkInRupees(e.target.value)} className="field-input" />
+              <label htmlFor="menu-walkInRupees" className="field-label">Walk-in Price (₹)</label>
+              <input id="menu-walkInRupees" type="number" min="0" step="0.01" required value={walkInRupees} onChange={(e) => setWalkInRupees(e.target.value)} className="field-input" />
             </div>
             <div className="field-group">
-              <label className="field-label">Swiggy Price (₹ · blank = unset)</label>
-              <input type="number" min="0" step="0.01" placeholder="Unset" value={swiggyRupees} onChange={(e) => setSwiggyRupees(e.target.value)} className="field-input" />
+              <label htmlFor="menu-swiggyRupees" className="field-label">Swiggy Price (₹ · blank = unset)</label>
+              <input id="menu-swiggyRupees" type="number" min="0" step="0.01" placeholder="Unset" value={swiggyRupees} onChange={(e) => setSwiggyRupees(e.target.value)} className="field-input" />
             </div>
             <div className="field-group">
-              <label className="field-label">Zomato Price (₹ · blank = unset)</label>
-              <input type="number" min="0" step="0.01" placeholder="Unset" value={zomatoRupees} onChange={(e) => setZomatoRupees(e.target.value)} className="field-input" />
+              <label htmlFor="menu-zomatoRupees" className="field-label">Zomato Price (₹ · blank = unset)</label>
+              <input id="menu-zomatoRupees" type="number" min="0" step="0.01" placeholder="Unset" value={zomatoRupees} onChange={(e) => setZomatoRupees(e.target.value)} className="field-input" />
             </div>
             <div className="field-group">
-              <label className="field-label">Swiggy Alias</label>
-              <input type="text" value={swiggyAlias} onChange={(e) => setSwiggyAlias(e.target.value)} className="field-input" />
+              <label htmlFor="menu-swiggyAlias" className="field-label">Swiggy Alias</label>
+              <input id="menu-swiggyAlias" type="text" value={swiggyAlias} onChange={(e) => setSwiggyAlias(e.target.value)} className="field-input" />
             </div>
             <div className="field-group">
-              <label className="field-label">Zomato Alias</label>
-              <input type="text" value={zomatoAlias} onChange={(e) => setZomatoAlias(e.target.value)} className="field-input" />
+              <label htmlFor="menu-zomatoAlias" className="field-label">Zomato Alias</label>
+              <input id="menu-zomatoAlias" type="text" value={zomatoAlias} onChange={(e) => setZomatoAlias(e.target.value)} className="field-input" />
             </div>
           </div>
 
@@ -504,10 +502,10 @@ export default function MenuClient({ initialData }: { initialData: MenuPayload }
             </div>
             {sizes.map((s, idx) => (
               <div key={idx} style={{ display: 'flex', gap: 8, marginTop: 8, flexWrap: 'wrap' }}>
-                <input type="text" placeholder="Label (e.g. Large)" value={s.label} onChange={(e) => setSizes((prev) => prev.map((row, i) => (i === idx ? { ...row, label: e.target.value } : row)))} className="field-input" style={{ flex: 1, minWidth: 140 }} />
-                <input type="number" min="0" step="0.01" placeholder="Walk-in ₹" value={s.walkInRupees} onChange={(e) => setSizes((prev) => prev.map((row, i) => (i === idx ? { ...row, walkInRupees: e.target.value } : row)))} className="field-input" style={{ width: 110 }} />
-                <input type="number" min="0" step="0.01" placeholder="Swiggy ₹" value={s.swiggyRupees} onChange={(e) => setSizes((prev) => prev.map((row, i) => (i === idx ? { ...row, swiggyRupees: e.target.value } : row)))} className="field-input" style={{ width: 110 }} />
-                <input type="number" min="0" step="0.01" placeholder="Zomato ₹" value={s.zomatoRupees} onChange={(e) => setSizes((prev) => prev.map((row, i) => (i === idx ? { ...row, zomatoRupees: e.target.value } : row)))} className="field-input" style={{ width: 110 }} />
+                <input aria-label="Size name" type="text" placeholder="Label (e.g. Large)" value={s.label} onChange={(e) => setSizes((prev) => prev.map((row, i) => (i === idx ? { ...row, label: e.target.value } : row)))} className="field-input" style={{ flex: 1, minWidth: 140 }} />
+                <input aria-label="Size walk-in price" type="number" min="0" step="0.01" placeholder="Walk-in ₹" value={s.walkInRupees} onChange={(e) => setSizes((prev) => prev.map((row, i) => (i === idx ? { ...row, walkInRupees: e.target.value } : row)))} className="field-input" style={{ width: 110 }} />
+                <input aria-label="Size Swiggy price" type="number" min="0" step="0.01" placeholder="Swiggy ₹" value={s.swiggyRupees} onChange={(e) => setSizes((prev) => prev.map((row, i) => (i === idx ? { ...row, swiggyRupees: e.target.value } : row)))} className="field-input" style={{ width: 110 }} />
+                <input aria-label="Size Zomato price" type="number" min="0" step="0.01" placeholder="Zomato ₹" value={s.zomatoRupees} onChange={(e) => setSizes((prev) => prev.map((row, i) => (i === idx ? { ...row, zomatoRupees: e.target.value } : row)))} className="field-input" style={{ width: 110 }} />
                 <button type="button" className="btn-danger" onClick={() => setSizes((prev) => prev.filter((_, i) => i !== idx))}>Remove</button>
               </div>
             ))}
@@ -552,7 +550,7 @@ export default function MenuClient({ initialData }: { initialData: MenuPayload }
               </div>
               {comboComponents.map((comp, idx) => (
                 <div key={idx} style={{ display: 'flex', gap: 8, marginTop: 8 }}>
-                  <select
+                  <select aria-label="Combo item"
                     value={comp.componentItemId}
                     onChange={(e) => setComboComponents((prev) => prev.map((row, i) => (i === idx ? { ...row, componentItemId: e.target.value } : row)))}
                     className="field-select"
@@ -562,7 +560,7 @@ export default function MenuClient({ initialData }: { initialData: MenuPayload }
                       <option key={candidate.id} value={candidate.id}>{candidate.name}</option>
                     ))}
                   </select>
-                  <input
+                  <input aria-label="Combo quantity"
                     type="number"
                     min="1"
                     value={comp.quantity}
@@ -591,25 +589,13 @@ export default function MenuClient({ initialData }: { initialData: MenuPayload }
       ) : (
         <section
           aria-label="Menu items"
-          style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(290px, 1fr))', gap: 16 }}
+          style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 290px), 1fr))', gap: 16 }}
         >
-          {filteredItems.map((item) => (
+          <PagedItems key={JSON.stringify([search,categoryFilter,showArchived])}>
+{filteredItems.map((item) => (
             <article key={item.id} className="pos-dish-card">
               <div className="pos-dish-thumb">
-                {item.photoStorageId ? (
-                  <img src={`/api/menu/photos/${item.photoStorageId}`} alt={item.name} />
-                ) : (
-                  <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6, color: '#a56746' }}>
-                    <svg aria-hidden="true" width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-                      <path d="M17 8h1a4 4 0 1 1 0 8h-1" />
-                      <path d="M3 8h14v9a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4Z" />
-                      <line x1="6" x2="6" y1="2" y2="4" />
-                      <line x1="10" x2="10" y1="2" y2="4" />
-                      <line x1="14" x2="14" y1="2" y2="4" />
-                    </svg>
-                    <span style={{ fontSize: '0.72rem', fontWeight: 600 }}>Cafe Menu Item</span>
-                  </div>
-                )}
+                <ProductImage name={item.name} photo={item.photoStorageId}/>
                 <span
                   className={`status-pill ${item.isEffectivelyAvailable ? 'pill-ok' : 'pill-danger'}`}
                   style={{ position: 'absolute', top: 10, right: 10 }}
@@ -621,6 +607,7 @@ export default function MenuClient({ initialData }: { initialData: MenuPayload }
               <div style={{ padding: '14px 16px', display: 'flex', flexDirection: 'column', gap: 10, flex: 1 }}>
                 <div>
                   <div style={{ fontWeight: 800, fontSize: '1rem' }}>{item.name}</div>
+                          {item.description && <p className="dish-description">{item.description}</p>}
                   <div style={{ fontSize: '0.76rem', color: 'var(--ink-muted)' }}>
                     {item.categoryName} · {item.itemType === 'combo' ? 'Combo' : 'Standard'}
                   </div>
@@ -713,7 +700,7 @@ export default function MenuClient({ initialData }: { initialData: MenuPayload }
                     <input
                       type="file"
                       accept="image/jpeg,image/png,image/webp"
-                      style={{ display: 'none' }}
+                      className="upload-input" aria-label={`Upload photo for ${item.name}`}
                       onChange={(e) => handlePhotoUpload(item.id, e.target.files?.[0])}
                     />
                   </label>
@@ -730,7 +717,8 @@ export default function MenuClient({ initialData }: { initialData: MenuPayload }
               </div>
             </article>
           ))}
-        </section>
+        </PagedItems>
+          </section>
       )}
     </AppShell>
   );
