@@ -365,7 +365,7 @@ export async function getSalesWorkspace(
       items: Array.isArray(h.items_json) ? h.items_json : [],
       estimatedTotalPaise: Number(h.estimated_total_paise),
       createdAt: h.created_at,
-      updatedAt: h.updated_at,
+      updatedAt: new Date(h.updated_at).toISOString(),
     }));
   }
 
@@ -388,7 +388,7 @@ export async function getSalesWorkspace(
 
 export async function searchBillHistory(
   pool: Pool,
-  options: { query?: string; businessDate?: string },
+  options: { query?: string; businessDate?: string; allDates?: boolean },
 ): Promise<SalesBillView[]> {
   const hasCustomers = await tableExists(pool, 'customers');
   const q = options.query?.trim() ?? '';
@@ -401,16 +401,18 @@ export async function searchBillHistory(
         ? `SELECT b.id
            FROM sales_bills b
            LEFT JOIN customers c ON c.id = b.customer_id
-           WHERE LOWER(b.bill_number) LIKE $1
+           WHERE LOWER(b.bill_number) LIKE $1 OR LOWER(b.id) LIKE $1
               OR (c.id IS NOT NULL AND (LOWER(c.name) LIKE $1 OR ($2 <> '' AND c.phone_normalized LIKE $3)))
            ORDER BY b.paid_at DESC
            LIMIT 50`
         : `SELECT id FROM sales_bills
-           WHERE LOWER(bill_number) LIKE $1
+           WHERE LOWER(bill_number) LIKE $1 OR LOWER(id) LIKE $1
            ORDER BY paid_at DESC
            LIMIT 50`,
       hasCustomers ? [`%${q.toLowerCase()}%`, digits, `%${digits}%`] : [`%${q.toLowerCase()}%`],
     );
+  } else if (options.allDates) {
+    idsRes = await pool.query<{id:string}>('SELECT id FROM sales_bills ORDER BY paid_at DESC LIMIT 50');
   } else {
     const dt = options.businessDate || getTodayIstDate();
     idsRes = await pool.query<{ id: string }>(
@@ -589,11 +591,21 @@ export async function createPaidBill(
   ]);
   const loyaltySettings = hasLoyalty ? await getLoyaltySettings(pool) : null;
 
-  const billId = `bill-${randomUUID()}`;
+  const billId = input.heldOrderId || `bill-${randomUUID()}`;
   const dateCompact = businessDate.replace(/-/g, '');
 
-  await pool.query('BEGIN');
+  const tx = await pool.connect();
   try {
+    await tx.query('BEGIN');
+    if (input.heldOrderId) {
+      await tx.query('SELECT pg_advisory_xact_lock(hashtext($1))', [input.heldOrderId]);
+      const claimed = await tx.query(
+        `DELETE FROM sales_held_orders WHERE id = $1
+         AND date_trunc('milliseconds', updated_at) = $2::timestamptz`,
+        [input.heldOrderId, input.heldVersion],
+      );
+      if (!claimed.rowCount) throw new SalesError('Order changed or is no longer active. Reopen it from Orders.', 409);
+    }
     let resolvedCustomerId: string | null = input.customerId ?? null;
     const draftPhoneRaw = input.customerDraft?.phone?.trim() ?? '';
     const draftNameRaw = input.customerDraft?.name?.trim() ?? '';
@@ -616,7 +628,7 @@ export async function createPaidBill(
       }
 
       if (draftNameRaw) {
-        const insCust = await pool.query<{ id: string }>(
+        const insCust = await tx.query<{ id: string }>(
           `INSERT INTO customers (id, name, phone_display, phone_normalized, address, notes)
            VALUES ($1, $2, $3, $4, $5, $6)
            ON CONFLICT (phone_normalized) DO NOTHING
@@ -636,7 +648,7 @@ export async function createPaidBill(
       }
 
       if (!resolvedCustomerId) {
-        const existCust = await pool.query<{
+        const existCust = await tx.query<{
           id: string;
           name: string;
           phone_display: string;
@@ -675,7 +687,7 @@ export async function createPaidBill(
     let earnedPoints = 0;
 
     if (resolvedCustomerId) {
-      const custRes = await pool.query('SELECT id FROM customers WHERE id = $1 FOR UPDATE', [
+      const custRes = await tx.query('SELECT id FROM customers WHERE id = $1 FOR UPDATE', [
         resolvedCustomerId,
       ]);
       if (custRes.rowCount === 0) {
@@ -683,7 +695,7 @@ export async function createPaidBill(
       }
 
       if (hasLoyalty && loyaltySettings) {
-        const balRes = await pool.query<{ bal: string }>(
+        const balRes = await tx.query<{ bal: string }>(
           'SELECT COALESCE(SUM(points_delta), 0)::bigint AS bal FROM loyalty_ledger WHERE customer_id = $1',
           [resolvedCustomerId],
         );
@@ -732,7 +744,7 @@ export async function createPaidBill(
       earnedPoints = computePointsEarned(payableTotalPaise, businessDate, loyaltySettings);
     }
 
-    const maxSeqRes = await pool.query<{ max_seq: number }>(
+    const maxSeqRes = await tx.query<{ max_seq: number }>(
       `SELECT COALESCE(MAX(CAST(RIGHT(bill_number, 4) AS INTEGER)), 0) AS max_seq
        FROM sales_bills WHERE business_date = $1`,
       [businessDate],
@@ -740,7 +752,7 @@ export async function createPaidBill(
     const seq = Number(maxSeqRes.rows[0]?.max_seq ?? 0) + 1;
     const billNumber = `FC-${dateCompact}-${String(seq).padStart(4, '0')}`;
 
-    await pool.query(
+    await tx.query(
       hasV2
         ? `INSERT INTO sales_bills (
              id, bill_number, idempotency_key, request_hash, business_date, channel,
@@ -809,7 +821,7 @@ export async function createPaidBill(
     );
 
     for (const line of preparedLines) {
-      await pool.query(
+      await tx.query(
         hasV2
           ? `INSERT INTO sales_bill_items (
                id, bill_id, menu_item_id, size_id, item_name, size_label,
@@ -852,7 +864,7 @@ export async function createPaidBill(
 
     if (resolvedCustomerId && hasLoyalty) {
       if (redeemPoints > 0) {
-        await pool.query(
+        await tx.query(
           `INSERT INTO loyalty_ledger (id, customer_id, bill_id, entry_type, points_delta, paise_value, note)
            VALUES ($1, $2, $3, 'redeem', $4, $5, $6)`,
           [
@@ -866,7 +878,7 @@ export async function createPaidBill(
         );
       }
       if (earnedPoints > 0) {
-        await pool.query(
+        await tx.query(
           `INSERT INTO loyalty_ledger (id, customer_id, bill_id, entry_type, points_delta, paise_value, note)
            VALUES ($1, $2, $3, 'earn', $4, $5, $6)`,
           [
@@ -881,11 +893,8 @@ export async function createPaidBill(
       }
     }
 
-    if (hasV2 && input.heldOrderId) {
-      await pool.query('DELETE FROM sales_held_orders WHERE id = $1', [input.heldOrderId]);
-    }
 
-    await pool.query(
+    await tx.query(
       `INSERT INTO sales_daily_status (business_date, channel, status)
        VALUES ($1, 'walk_in', 'open')
        ON CONFLICT (business_date, channel) DO UPDATE SET
@@ -893,10 +902,12 @@ export async function createPaidBill(
       [businessDate],
     );
 
-    await pool.query('COMMIT');
+    await tx.query('COMMIT');
   } catch (err) {
-    await pool.query('ROLLBACK').catch(() => undefined);
+    await tx.query('ROLLBACK').catch(() => undefined);
     throw err;
+  } finally {
+    tx.release();
   }
 
   const saved = await loadBillById(pool, billId);
@@ -910,6 +921,8 @@ export async function saveHeldOrder(
   pool: Pool,
   input: {
     id?: string;
+    heldVersion?: string;
+    draftId?: string;
     ticketLabel?: string;
     businessDate?: string;
     orderType?: OrderType;
@@ -925,8 +938,16 @@ export async function saveHeldOrder(
   if (!Array.isArray(input.items) || input.items.length === 0) {
     throw new SalesError('Add at least one item before holding an order.', 400);
   }
+  if(input.items.some(line=>!line.itemId || !Array.isArray(line.addonIds) ||
+      !Number.isSafeInteger(line.quantity) || line.quantity<1) ||
+      (input.discountInput!=null && (!Number.isFinite(input.discountInput) || input.discountInput<0 ||
+       (input.discountType==='percent' && input.discountInput>100)))) {
+    throw new SalesError('Check quantities and discount before saving the order.',400);
+  }
   const businessDate = input.businessDate || getTodayIstDate();
-  const id = input.id?.trim() || `hold-${randomUUID()}`;
+  const draftId = input.draftId || randomUUID();
+  if (!/^[a-z0-9-]{36}$/i.test(draftId)) throw new SalesError('Invalid draft identifier.',400);
+  const id = input.id?.trim() || `hold-${draftId}`;
   const label =
     input.ticketLabel?.trim() ||
     input.customerDraft?.name?.trim() ||
@@ -938,71 +959,81 @@ export async function saveHeldOrder(
       hour12: true,
     }).format(new Date())})`;
 
-  const res = await pool.query<{
-    id: string;
-    ticket_label: string;
-    business_date: string;
-    order_type: OrderType;
-    packaging_charge_paise: string;
-    discount_type: DiscountType;
-    discount_input: string;
-    customer_id: string | null;
-    customer_draft: CustomerDraftInput;
-    items_json: CheckoutLineInput[];
-    estimated_total_paise: string;
-    created_at: string;
-    updated_at: string;
-  }>(
-    `INSERT INTO sales_held_orders (
-       id, ticket_label, business_date, order_type, packaging_charge_paise,
-       discount_type, discount_input, customer_id, customer_draft, items_json,
-       estimated_total_paise, updated_at
-     ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10::jsonb,$11,NOW())
-     ON CONFLICT (id) DO UPDATE SET
-       ticket_label = EXCLUDED.ticket_label,
-       order_type = EXCLUDED.order_type,
-       packaging_charge_paise = EXCLUDED.packaging_charge_paise,
-       discount_type = EXCLUDED.discount_type,
-       discount_input = EXCLUDED.discount_input,
-       customer_id = EXCLUDED.customer_id,
-       customer_draft = EXCLUDED.customer_draft,
-       items_json = EXCLUDED.items_json,
-       estimated_total_paise = EXCLUDED.estimated_total_paise,
-       updated_at = NOW()
-     RETURNING id, ticket_label, to_char(business_date, 'YYYY-MM-DD') AS business_date,
-               order_type, packaging_charge_paise, discount_type, discount_input,
-               customer_id, customer_draft, items_json, estimated_total_paise, created_at, updated_at`,
-    [
-      id,
-      label,
-      businessDate,
-      input.orderType === 'takeaway' ? 'takeaway' : 'dine_in',
-      input.orderType === 'takeaway' ? Math.max(0, Math.round(input.packagingChargePaise ?? 0)) : 0,
-      input.discountType === 'percent' ? 'percent' : 'flat',
-      input.discountInput ?? 0,
-      input.customerId ?? null,
-      JSON.stringify(input.customerDraft ?? {}),
-      JSON.stringify(input.items),
-      Math.max(0, Math.round(input.estimatedTotalPaise ?? 0)),
-    ],
-  );
+  const tx = await pool.connect();
+  try {
+    await tx.query('BEGIN');
+    // A retried first save can race with payment of the same order.
+    await tx.query('SELECT pg_advisory_xact_lock(hashtext($1))', [id]);
+    const res = await tx.query<{
+      id: string;
+      ticket_label: string;
+      business_date: string;
+      order_type: OrderType;
+      packaging_charge_paise: string;
+      discount_type: DiscountType;
+      discount_input: string;
+      customer_id: string | null;
+      customer_draft: CustomerDraftInput;
+      items_json: CheckoutLineInput[];
+      estimated_total_paise: string;
+      created_at: string;
+      updated_at: string;
+    }>(
+      (input.id ? `UPDATE sales_held_orders SET ticket_label=$2, business_date=$3, order_type=$4,
+         packaging_charge_paise=$5, discount_type=$6, discount_input=$7, customer_id=$8,
+         customer_draft=$9::jsonb, items_json=$10::jsonb, estimated_total_paise=$11,
+         updated_at=GREATEST(clock_timestamp(),updated_at+interval '1 millisecond')
+         WHERE id=$1 AND date_trunc('milliseconds',updated_at)=$12::timestamptz`
+         : `INSERT INTO sales_held_orders (
+         id, ticket_label, business_date, order_type, packaging_charge_paise,
+         discount_type, discount_input, customer_id, customer_draft, items_json,
+         estimated_total_paise, updated_at
+       ) SELECT $1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10::jsonb,$11,NOW()
+         WHERE NOT EXISTS (SELECT 1 FROM sales_bills WHERE id=$1)
+         ON CONFLICT(id) DO NOTHING`) + `
+       RETURNING id, ticket_label, to_char(business_date, 'YYYY-MM-DD') AS business_date,
+                 order_type, packaging_charge_paise, discount_type, discount_input,
+                 customer_id, customer_draft, items_json, estimated_total_paise, created_at, updated_at`,
+      [
+        id,
+        label,
+        businessDate,
+        input.orderType === 'takeaway' ? 'takeaway' : 'dine_in',
+        input.orderType === 'takeaway' ? Math.max(0, Math.round(input.packagingChargePaise ?? 0)) : 0,
+        input.discountType === 'percent' ? 'percent' : 'flat',
+        input.discountInput ?? 0,
+        input.customerId ?? null,
+        JSON.stringify(input.customerDraft ?? {}),
+        JSON.stringify(input.items),
+        Math.max(0, Math.round(input.estimatedTotalPaise ?? 0)),
+        ...(input.id ? [input.heldVersion] : []),
+      ],
+    );
 
-  const h = res.rows[0];
-  return {
-    id: h.id,
-    ticketLabel: h.ticket_label,
-    businessDate: h.business_date,
-    orderType: h.order_type,
-    packagingChargePaise: Number(h.packaging_charge_paise),
-    discountType: h.discount_type,
-    discountInput: Number(h.discount_input),
-    customerId: h.customer_id,
-    customerDraft: h.customer_draft ?? {},
-    items: Array.isArray(h.items_json) ? h.items_json : [],
-    estimatedTotalPaise: Number(h.estimated_total_paise),
-    createdAt: h.created_at,
-    updatedAt: h.updated_at,
-  };
+    if (!res.rows.length) throw new SalesError('Order changed or is no longer active. Reopen it from Orders.', 409);
+    const h = res.rows[0];
+    await tx.query('COMMIT');
+    return {
+      id: h.id,
+      ticketLabel: h.ticket_label,
+      businessDate: h.business_date,
+      orderType: h.order_type,
+      packagingChargePaise: Number(h.packaging_charge_paise),
+      discountType: h.discount_type,
+      discountInput: Number(h.discount_input),
+      customerId: h.customer_id,
+      customerDraft: h.customer_draft ?? {},
+      items: Array.isArray(h.items_json) ? h.items_json : [],
+      estimatedTotalPaise: Number(h.estimated_total_paise),
+      createdAt: h.created_at,
+      updatedAt: new Date(h.updated_at).toISOString(),
+    };
+  } catch (err) {
+    await tx.query('ROLLBACK').catch(() => undefined);
+    throw err;
+  } finally {
+    tx.release();
+  }
 }
 
 export async function resumeHeldOrder(
@@ -1088,14 +1119,15 @@ export async function resumeHeldOrder(
       items: Array.isArray(h.items_json) ? h.items_json : [],
       estimatedTotalPaise: Number(h.estimated_total_paise),
       createdAt: h.created_at,
-      updatedAt: h.updated_at,
+      updatedAt: new Date(h.updated_at).toISOString(),
     },
     staleChanges,
   };
 }
 
-export async function deleteHeldOrder(pool: Pool, heldId: string): Promise<void> {
-  await pool.query('DELETE FROM sales_held_orders WHERE id = $1', [heldId]);
+export async function deleteHeldOrder(pool: Pool, heldId: string, version: string): Promise<boolean> {
+  const result = await pool.query("DELETE FROM sales_held_orders WHERE id=$1 AND date_trunc('milliseconds',updated_at)=$2::timestamptz", [heldId, version]);
+  return result.rowCount === 1;
 }
 
 export async function refundPaidBill(

@@ -71,6 +71,7 @@ export interface SalesBillView {
 }
 
 export interface CheckoutLineInput {
+  itemName?: string;
   itemId: string;
   sizeId: string | null;
   addonIds: string[];
@@ -89,6 +90,7 @@ export interface CustomerDraftInput {
 export interface CheckoutInput {
   idempotencyKey: string;
   businessDate?: string;
+  heldVersion?: string;
   heldOrderId?: string | null;
   customerId?: string | null;
   customerDraft?: CustomerDraftInput;

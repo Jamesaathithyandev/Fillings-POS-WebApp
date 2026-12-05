@@ -25,10 +25,11 @@ export default function ReceiptPreview({
   bill,
   settings,
   isPreview = false,
+  unpaid = false, sample = false,
 }: {
   bill: SalesBillView;
   settings: ReceiptSettings;
-  isPreview?: boolean;
+  isPreview?: boolean; unpaid?:boolean; sample?:boolean;
 }) {
   const hrStyle = {
     border: 0,
@@ -44,6 +45,8 @@ export default function ReceiptPreview({
       data-preview={isPreview ? 'true' : undefined}
     >
       <div style={{ textAlign: align, marginBottom: 6 }}>
+        {sample && <strong>SAMPLE · NO SALE</strong>}
+        {unpaid && <div><strong>UNPAID · ORDER {bill.billNumber}</strong></div>}
         <div style={{ fontWeight: 800, fontSize: '14px', letterSpacing: '0.03em' }}>
           {(settings.storeName || 'Fillings Cafe').toUpperCase()}
         </div>
@@ -64,7 +67,7 @@ export default function ReceiptPreview({
         )}
         {settings.showOrderType && (
           <div style={{ fontSize: '11px', fontWeight: 700, marginTop: 4, letterSpacing: '0.04em' }}>
-            {bill.orderType === 'takeaway' ? 'TAKEAWAY' : 'DINE-IN'} RECEIPT · INR
+            {bill.orderType === 'takeaway' ? 'TAKEAWAY' : 'DINE-IN'} {unpaid?'BILL':'RECEIPT'} · INR
           </div>
         )}
       </div>
@@ -78,6 +81,7 @@ export default function ReceiptPreview({
                 {istTime && <span>{istTime} IST</span>}
               </div>
               <div>Date: {bill.businessDate}</div>
+              {!unpaid && bill.id.startsWith('hold-') && <div>Order #{bill.id.slice(-6).toUpperCase()}</div>}
             </>
           )}
           {settings.showCustomer && (
@@ -86,7 +90,7 @@ export default function ReceiptPreview({
               {bill.customerPhone && <div>Phone: {bill.customerPhone}</div>}
             </>
           )}
-          {settings.showPaymentDetails && (
+          {!unpaid && settings.showPaymentDetails && (
             <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
               <span>Tender: {bill.paymentTender.toUpperCase()}</span>
               <span>Status: {bill.status.toUpperCase()}</span>
@@ -168,7 +172,7 @@ export default function ReceiptPreview({
         <span>{formatMoney(bill.totalPaise)}</span>
       </div>
 
-      {settings.showPaymentDetails && bill.paymentTender === 'cash' && bill.cashReceivedPaise !== null && (
+      {!unpaid && settings.showPaymentDetails && bill.paymentTender === 'cash' && bill.cashReceivedPaise !== null && (
         <div style={{ fontSize: '11px', marginTop: 4 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between' }}>
             <span>Cash Received</span>

@@ -1,5 +1,8 @@
 'use client';
 
+import './counter.css';
+import { KitchenTicket, sampleWorkspace } from './CounterTickets';
+import { usePackaging } from './PackagingSettings';
 import { CategoryIcon, ProductImage, SearchBar, PagedItems, navigateTabs } from './WorkspaceUI';
 
 import { useEffect, useRef, useState } from 'react';
@@ -18,7 +21,7 @@ import type {
   WalkInDayStatus,
 } from '@/backend/modules/sales/types';
 
-type CounterTab = 'new' | 'held' | 'history';
+type CounterTab = 'new' | 'orders';
 
 interface CartLine {
   key: string;
@@ -41,6 +44,33 @@ function normalize10Digits(raw: string): string {
 }
 
 export default function SalesClient({ initialData }: { initialData: SalesWorkspacePayload }) {
+  const [sample, setSample] = useState(
+    !initialData.menuItems.length && !initialData.heldOrders.length && !initialData.bills.length,
+  );
+  return (
+    <Counter
+      key={String(sample)}
+      sample={sample}
+      switchMode={() => setSample(!sample)}
+      initialData={sample ? sampleWorkspace(initialData) : initialData}
+    />
+  );
+}
+
+function Counter({
+  initialData,
+  sample,
+  switchMode,
+}: {
+  initialData: SalesWorkspacePayload;
+  sample: boolean;
+  switchMode: () => void;
+}) {
+  const { options, scope } = usePackaging();
+  const [draftId, setDraftId] = useState(() => crypto.randomUUID());
+  const [ticketLabel, setTicketLabel] = useState('');
+  const [heldVersion, setHeldVersion] = useState<string>();
+  const [printJob, setPrintJob] = useState<{ both: boolean; updated: boolean; label: string } | null>(null);
   const router = useRouter();
   const [data, setData] = useState<SalesWorkspacePayload>(initialData);
   const [businessDate, setBusinessDate] = useState(initialData.businessDate);
@@ -84,6 +114,7 @@ export default function SalesClient({ initialData }: { initialData: SalesWorkspa
   const [pickedPrepNote, setPickedPrepNote] = useState('');
 
   const [historyQuery, setHistoryQuery] = useState('');
+  const historyRequest = useRef(0);
   const [historyBills, setHistoryBills] = useState<SalesBillView[]>(initialData.bills);
 
   const [receiptBill, setReceiptBill] = useState<SalesBillView | null>(null);
@@ -97,9 +128,14 @@ export default function SalesClient({ initialData }: { initialData: SalesWorkspa
   useEffect(() => {
     const dlg = receiptDialogRef.current;
     if (!dlg) return;
-    if (receiptBill && !dlg.open) dlg.showModal();
-    else if (!receiptBill && dlg.open) dlg.close();
-  }, [receiptBill]);
+    if (receiptBill && !dlg.open) {
+      dlg.showModal();
+      if (printJob) {
+        const frame = requestAnimationFrame(() => window.print());
+        return () => cancelAnimationFrame(frame);
+      }
+    } else if (!receiptBill && dlg.open) dlg.close();
+  }, [receiptBill, printJob]);
 
   useEffect(() => {
     const dlg = refundDialogRef.current;
@@ -108,7 +144,33 @@ export default function SalesClient({ initialData }: { initialData: SalesWorkspa
     else if (!refundTarget && dlg.open) dlg.close();
   }, [refundTarget]);
 
+  const [sampleReady, setSampleReady] = useState(false);
+  const demoKey = 'fillings.counter.sample.v1';
+  useEffect(() => {
+    if (!sample) return;
+    try {
+      const saved = JSON.parse(localStorage.getItem(demoKey) ?? 'null');
+      if (saved && Array.isArray(saved.heldOrders) && Array.isArray(saved.bills)) {
+        setData((prev) => ({ ...prev, heldOrders: saved.heldOrders, bills: saved.bills }));
+        setHistoryBills(saved.bills);
+      }
+    } catch {
+      setStatusMsg('Sample orders are available for this session.');
+    }
+    setSampleReady(true);
+  }, [sample]);
+  useEffect(() => {
+    if (sample && sampleReady) {
+      try {
+        localStorage.setItem(demoKey, JSON.stringify({ heldOrders: data.heldOrders, bills: data.bills }));
+      } catch {
+        setStatusMsg('Browser storage is full. Sample changes last for this session.');
+      }
+    }
+  }, [sample, sampleReady, data.heldOrders, data.bills]);
+
   function resetIdempotencyKey() {
+    setUpiConfirmed(false);
     setIdempotencyKey(crypto.randomUUID());
   }
 
@@ -125,7 +187,10 @@ export default function SalesClient({ initialData }: { initialData: SalesWorkspa
   }
 
   function resetOrder() {
+    setDraftId(crypto.randomUUID());
     setActiveHeldId(null);
+    setTicketLabel('');
+    setHeldVersion(undefined);
     setCart([]);
     setOrderType('dine_in');
     setPackagingRupees('0');
@@ -133,11 +198,13 @@ export default function SalesClient({ initialData }: { initialData: SalesWorkspa
     setDiscountInputStr('');
     setCashReceivedRupees('');
     setUpiConfirmed(false);
+    setTender('cash');
     setStaleChanges([]);
     clearCustomerDraft();
   }
 
   async function refreshWorkspace(targetDate = businessDate) {
+    if (sample) return data;
     const res = await fetch(`/api/sales?date=${encodeURIComponent(targetDate)}`, { cache: 'no-store' });
     if (res.status === 401) {
       router.replace('/login');
@@ -146,18 +213,36 @@ export default function SalesClient({ initialData }: { initialData: SalesWorkspa
     if (res.ok) {
       const json = (await res.json()) as SalesWorkspacePayload;
       setData(json);
-      if (!historyQuery.trim()) setHistoryBills(json.bills);
+      if (!historyQuery.trim() && activeTab === 'new') setHistoryBills(json.bills);
+      return json;
     }
   }
 
   async function searchHistory(q = historyQuery) {
+    if (sample) {
+      setHistoryBills(
+        data.bills.filter((b) =>
+          [b.billNumber, b.customerName, b.customerPhone, b.id]
+            .join(' ')
+            .toLowerCase()
+            .includes(q.toLowerCase()),
+        ),
+      );
+      return;
+    }
+    const request = ++historyRequest.current;
     const params = new URLSearchParams();
     if (q.trim()) params.set('q', q.trim());
-    else params.set('date', businessDate);
-    const res = await fetch(`/api/sales/history?${params.toString()}`, { cache: 'no-store' });
-    if (res.ok) {
-      const json = (await res.json()) as { bills: SalesBillView[] };
-      setHistoryBills(json.bills);
+    else params.set('scope', 'all');
+    try {
+      const res = await fetch(`/api/sales/history?${params.toString()}`, { cache: 'no-store' });
+      if (res.ok) {
+        const json = (await res.json()) as { bills: SalesBillView[] };
+        if (request === historyRequest.current) setHistoryBills(json.bills);
+      } else throw new Error();
+    } catch {
+      if (request === historyRequest.current)
+        setErrorMsg('Could not load order history. Reopen Orders to retry.');
     }
   }
 
@@ -202,7 +287,9 @@ export default function SalesClient({ initialData }: { initialData: SalesWorkspa
       setNameSuggestions([]);
       return;
     }
-    const res = await fetch(`/api/customers/lookup?q=${encodeURIComponent(raw.trim())}`, { cache: 'no-store' });
+    const res = await fetch(`/api/customers/lookup?q=${encodeURIComponent(raw.trim())}`, {
+      cache: 'no-store',
+    });
     if (res.ok) {
       const json = (await res.json()) as { customers: CustomerProfile[] };
       setNameSuggestions(json.customers);
@@ -231,9 +318,7 @@ export default function SalesClient({ initialData }: { initialData: SalesWorkspa
       const filtered = replaceKey ? prev.filter((l) => l.key !== replaceKey) : prev;
       const existing = filtered.find((l) => l.key === lineKey);
       if (existing) {
-        return filtered.map((l) =>
-          l.key === lineKey ? { ...l, quantity: l.quantity + qty } : l,
-        );
+        return filtered.map((l) => (l.key === lineKey ? { ...l, quantity: l.quantity + qty } : l));
       }
       return [
         ...filtered,
@@ -299,10 +384,15 @@ export default function SalesClient({ initialData }: { initialData: SalesWorkspa
   const rawDiscInput = Number(discountInputStr) || 0;
   const discountPaise =
     discountType === 'percent'
-      ? Math.min(itemSubtotalPaise, Math.round((itemSubtotalPaise * Math.min(100, Math.max(0, rawDiscInput))) / 100))
+      ? Math.min(
+          itemSubtotalPaise,
+          Math.round((itemSubtotalPaise * Math.min(100, Math.max(0, rawDiscInput))) / 100),
+        )
       : Math.min(itemSubtotalPaise, Math.round(Math.max(0, rawDiscInput) * 100));
   const packagingChargePaise =
-    orderType === 'takeaway' ? Math.max(0, Math.round((Number(packagingRupees) || 0) * 100)) : 0;
+    cart.length && orderType === 'takeaway'
+      ? Math.max(0, Math.round((Number(packagingRupees) || 0) * 100))
+      : 0;
   const beforeLoyaltyPaise = Math.max(0, itemSubtotalPaise - discountPaise + packagingChargePaise);
 
   const redeemPoints =
@@ -317,16 +407,107 @@ export default function SalesClient({ initialData }: { initialData: SalesWorkspa
   const payableTotalPaise = Math.max(0, beforeLoyaltyPaise - loyaltyDiscountPaise);
 
   const cashReceivedPaise =
-    cashReceivedRupees.trim() === ''
-      ? payableTotalPaise
-      : Math.round(Number(cashReceivedRupees) * 100);
+    cashReceivedRupees.trim() === '' ? payableTotalPaise : Math.round(Number(cashReceivedRupees) * 100);
   const changePaise =
     tender === 'cash' && !Number.isNaN(cashReceivedPaise)
       ? Math.max(0, cashReceivedPaise - payableTotalPaise)
       : 0;
 
-  async function submitCheckout(andPrint: boolean) {
-    if (cart.length === 0) return;
+  function snapshot(id: string, number: string): SalesBillView {
+    return {
+      id,
+      billNumber: number,
+      businessDate,
+      channel: 'walk_in',
+      customerId: linkedCustomer?.id ?? null,
+      customerName: nameInput || null,
+      customerPhone: phoneInput || null,
+      orderType,
+      subtotalPaise: itemSubtotalPaise,
+      discountType,
+      discountInput: rawDiscInput,
+      discountPaise,
+      packagingChargePaise,
+      paymentTender: tender,
+      cashReceivedPaise: tender === 'cash' ? cashReceivedPaise : null,
+      changePaise,
+      loyaltyPointsRedeemed: redeemPoints,
+      loyaltyDiscountPaise,
+      totalPaise: payableTotalPaise,
+      status: 'paid',
+      paidAt: new Date().toISOString(),
+      refund: null,
+      items: cart.map((l) => ({
+        id: l.key,
+        menuItemId: l.itemId,
+        sizeId: l.sizeId,
+        itemName: l.itemName,
+        sizeLabel: l.sizeLabel,
+        addons: data.addons.filter((a) => l.addonIds.includes(a.id)),
+        comboComponents: data.menuItems.find((i) => i.id === l.itemId)?.comboComponents ?? [],
+        prepNote: l.prepNote,
+        quantity: l.quantity,
+        unitPricePaise: l.unitPricePaise,
+        lineTotalPaise: l.quantity * l.unitPricePaise,
+      })),
+    };
+  }
+
+  function validateOrder() {
+    if (busy || !cart.length) return false;
+    if (
+      !Number.isFinite(rawDiscInput) ||
+      rawDiscInput < 0 ||
+      (discountType === 'percent' && rawDiscInput > 100) ||
+      !document.querySelector<HTMLInputElement>('#disc-val')?.reportValidity()
+    ) {
+      setErrorMsg('Check the discount. Percentages must be between 0 and 100.');
+      return false;
+    }
+    if (orderType === 'takeaway' && ['loading', 'error'].includes(scope) && !sample) {
+      setErrorMsg('Wait for packaging settings to load, or refresh the counter.');
+      return false;
+    }
+    if (cart.some((l) => !data.menuItems.find((i) => i.id === l.itemId)?.isEffectivelyAvailable)) {
+      setErrorMsg('Remove or replace unavailable items before saving.');
+      return false;
+    }
+    if (staleChanges.length && !window.confirm('Menu details changed. Have you reviewed the updated order?'))
+      return false;
+    return true;
+  }
+
+  async function submitCheckout() {
+    if (!validateOrder()) return;
+    if (
+      tender === 'cash' &&
+      (!Number.isSafeInteger(cashReceivedPaise) || cashReceivedPaise < payableTotalPaise)
+    ) {
+      setErrorMsg('Cash received must cover the amount due.');
+      return;
+    }
+    if (
+      !window.confirm(
+        `Close this ${sample ? 'sample ' : ''}order and record ${formatInr(payableTotalPaise)} by ${tender.toUpperCase()}? It cannot be edited after payment.`,
+      )
+    )
+      return;
+    if (sample) {
+      const bill = snapshot(
+        activeHeldId ?? idempotencyKey,
+        'DEMO-' + idempotencyKey.slice(0, 6).toUpperCase(),
+      );
+      const bills = [bill, ...data.bills];
+      setData({ ...data, bills, heldOrders: data.heldOrders.filter((h) => h.id !== activeHeldId) });
+      setHistoryBills(bills);
+      setHistoryQuery('');
+      resetOrder();
+      setPrintJob(null);
+      setReceiptBill(bill);
+      setErrorMsg(null);
+      setStatusMsg('Sample order closed. Find the receipt in Orders.');
+      return;
+    }
     setBusy(true);
     setErrorMsg(null);
     setStaleChanges([]);
@@ -340,6 +521,7 @@ export default function SalesClient({ initialData }: { initialData: SalesWorkspa
           idempotencyKey,
           businessDate,
           heldOrderId: activeHeldId,
+          heldVersion,
           customerId: linkedCustomer?.id ?? null,
           customerDraft: linkedCustomer
             ? undefined
@@ -405,9 +587,6 @@ export default function SalesClient({ initialData }: { initialData: SalesWorkspa
         );
         setReceiptBill(body.bill);
         await refreshWorkspace();
-        if (andPrint) {
-          setTimeout(() => window.print(), 120);
-        }
       }
     } catch {
       setErrorMsg('Connection error while saving bill. Press Pay again to retry safely.');
@@ -416,67 +595,95 @@ export default function SalesClient({ initialData }: { initialData: SalesWorkspa
     }
   }
 
-  async function handleHoldOrder() {
-    if (cart.length === 0) return;
+  async function saveOrder(print?: 'kot' | 'both') {
+    if (!validateOrder()) return;
+    if (redeemPoints > 0) {
+      setErrorMsg('Apply loyalty points at payment. Clear redemption to save or print an unpaid order.');
+      return;
+    }
     setBusy(true);
     setErrorMsg(null);
+    setStatusMsg(null);
     try {
-      const res = await fetch('/api/sales/held', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          id: activeHeldId ?? undefined,
-          businessDate,
-          orderType,
-          packagingChargePaise,
-          discountType,
-          discountInput: rawDiscInput,
-          customerId: linkedCustomer?.id ?? null,
-          customerDraft: {
-            phone: phoneInput,
-            name: nameInput,
-            address: addressInput,
-            notes: notesInput,
-          },
-          estimatedTotalPaise: payableTotalPaise,
-          items: cart.map((l) => ({
-            itemId: l.itemId,
-            sizeId: l.sizeId,
-            addonIds: l.addonIds,
-            quantity: l.quantity,
-            prepNote: l.prepNote,
-            expectedUnitPricePaise: l.unitPricePaise,
-          })),
-        }),
-      });
-      const body = (await res.json().catch(() => ({}))) as { error?: string; heldOrder?: HeldOrderView };
-      if (!res.ok) throw new Error(body.error || 'Could not hold order.');
-      resetOrder();
-      setMobileCartOpen(false);
-      setStatusMsg(`Held order "${body.heldOrder?.ticketLabel}" (no sales or loyalty recorded).`);
-      await refreshWorkspace();
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Hold failed.');
+      const draft = {
+        ticketLabel: ticketLabel.trim() || nameInput.trim() || 'Guest',
+        businessDate,
+        orderType,
+        packagingChargePaise,
+        discountType,
+        discountInput: rawDiscInput,
+        customerId: linkedCustomer?.id ?? null,
+        customerDraft: { phone: phoneInput, name: nameInput, address: addressInput, notes: notesInput },
+        estimatedTotalPaise: payableTotalPaise,
+        items: cart.map((l) => ({
+          itemId: l.itemId,
+          itemName: l.itemName,
+          sizeId: l.sizeId,
+          addonIds: l.addonIds,
+          quantity: l.quantity,
+          prepNote: l.prepNote,
+          expectedUnitPricePaise: l.unitPricePaise,
+        })),
+      };
+      let held: HeldOrderView;
+      if (sample) {
+        const now = new Date().toISOString();
+        held = { ...draft, id: activeHeldId ?? 'hold-' + draftId, createdAt: now, updatedAt: now };
+      } else {
+        const res = await fetch('/api/sales/held', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ...draft, id: activeHeldId ?? undefined, draftId, heldVersion }),
+        });
+        const body = await res.json();
+        if (!res.ok || !body.heldOrder) throw new Error(body.error || 'Order not saved.');
+        held = body.heldOrder;
+      }
+      setData((prev) => ({
+        ...prev,
+        heldOrders: [held, ...prev.heldOrders.filter((h) => h.id !== held.id)],
+      }));
+      setStatusMsg(
+        `Saved ${held.ticketLabel} · #${held.id.slice(-6).toUpperCase()} in Orders. Still active and unpaid.`,
+      );
+      if (print) {
+        setActiveHeldId(held.id);
+        setHeldVersion(held.updatedAt);
+        setStaleChanges([]);
+        setPrintJob({ both: print === 'both', updated: !!activeHeldId, label: held.ticketLabel });
+        setReceiptBill(snapshot(held.id, held.id.slice(-6).toUpperCase()));
+      } else {
+        resetOrder();
+        setMobileCartOpen(false);
+      }
+    } catch (e) {
+      setErrorMsg(e instanceof Error ? e.message : 'Save failed. Check Orders before retrying.');
     } finally {
       setBusy(false);
     }
   }
 
   async function handleResumeHeld(held: HeldOrderView) {
+    if (busy || (cart.length && !window.confirm('Open the saved order and replace unsaved counter changes?')))
+      return;
     setBusy(true);
     setErrorMsg(null);
     setStaleChanges([]);
     try {
-      const res = await fetch(`/api/sales/held/${held.id}/resume`, { method: 'POST' });
-      const body = (await res.json().catch(() => ({}))) as {
-        heldOrder?: HeldOrderView;
-        staleChanges?: string[];
-        error?: string;
-      };
-      if (!res.ok || !body.heldOrder) throw new Error(body.error || 'Could not resume held order.');
-
-      await refreshWorkspace();
+      let body: { heldOrder: HeldOrderView; staleChanges?: string[] } = { heldOrder: held };
+      if (!sample) {
+        const res = await fetch(`/api/sales/held/${held.id}/resume`, { method: 'POST' });
+        const json = await res.json();
+        if (!res.ok || !json.heldOrder) throw new Error(json.error || 'Order unavailable.');
+        body = json;
+      }
+      const latest = await refreshWorkspace();
+      if (!latest?.migrationApplied) throw new Error('Menu unavailable. Reload Orders to retry.');
       const h = body.heldOrder;
+      resetOrder();
+      setBusinessDate(h.businessDate);
+      setHeldVersion(h.updatedAt);
+      setTicketLabel(h.ticketLabel);
       setActiveHeldId(h.id);
       setOrderType(h.orderType);
       setPackagingRupees(h.orderType === 'takeaway' ? String(h.packagingChargePaise / 100) : '0');
@@ -506,11 +713,27 @@ export default function SalesClient({ initialData }: { initialData: SalesWorkspa
 
       const rebuilt: CartLine[] = [];
       for (const line of h.items) {
-        const item = data.menuItems.find((i) => i.id === line.itemId);
-        if (!item || !item.isEffectivelyAvailable) continue;
+        const item = latest.menuItems.find((i) => i.id === line.itemId);
+        if (!item || !item.isEffectivelyAvailable) {
+          rebuilt.push({
+            key: crypto.randomUUID(),
+            itemId: line.itemId,
+            itemName: (item?.name ?? line.itemName ?? 'Removed item') + ' (unavailable)',
+            sizeId: line.sizeId,
+            sizeLabel: null,
+            addonIds: line.addonIds,
+            addonLabels: [],
+            prepNote: line.prepNote ?? '',
+            quantity: line.quantity,
+            unitPricePaise: line.expectedUnitPricePaise ?? 0,
+          });
+          continue;
+        }
         const size = line.sizeId ? item.sizes.find((s) => s.id === line.sizeId && !s.isArchived) : null;
         const basePaise = size ? size.effectiveWalkInPaise : item.walkInPricePaise;
-        const chosenAddons = data.addons.filter((a) => (line.addonIds ?? []).includes(a.id) && a.isAvailable);
+        const chosenAddons = latest.addons.filter(
+          (a) => (line.addonIds ?? []).includes(a.id) && a.isAvailable,
+        );
         const unitPricePaise = basePaise + chosenAddons.reduce((s, a) => s + a.pricePaise, 0);
         const sortedAddons = [...chosenAddons.map((a) => a.id)].sort();
         const cleanNote = (line.prepNote ?? '').trim();
@@ -541,13 +764,35 @@ export default function SalesClient({ initialData }: { initialData: SalesWorkspa
     }
   }
 
-  async function handleDiscardHeld(heldId: string) {
-    await fetch(`/api/sales/held/${heldId}`, { method: 'DELETE' });
-    if (activeHeldId === heldId) resetOrder();
-    await refreshWorkspace();
+  async function handleDiscardHeld(h: HeldOrderView) {
+    if (
+      busy ||
+      !window.confirm(
+        `Delete unpaid order ${h.ticketLabel} #${h.id.slice(-6).toUpperCase()}? This cannot be undone. Notify the kitchen if already printed.`,
+      )
+    )
+      return;
+    setBusy(true);
+    setErrorMsg(null);
+    try {
+      if (!sample) {
+        const res = await fetch('/api/sales/held/' + h.id + '?version=' + encodeURIComponent(h.updatedAt), {
+          method: 'DELETE',
+        });
+        if (!res.ok) throw new Error('Could not delete. Refresh Orders to check its status.');
+      }
+      if (activeHeldId === h.id) resetOrder();
+      setData((prev) => ({ ...prev, heldOrders: prev.heldOrders.filter((o) => o.id !== h.id) }));
+      setStatusMsg('Active order deleted.');
+    } catch (e) {
+      setErrorMsg(e instanceof Error ? e.message : 'Delete failed.');
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function handleDayStatus(nextStatus: WalkInDayStatus) {
+    if (sample || !window.confirm('Update the register status for ' + businessDate + '?')) return;
     setBusy(true);
     setErrorMsg(null);
     try {
@@ -568,7 +813,7 @@ export default function SalesClient({ initialData }: { initialData: SalesWorkspa
   }
 
   async function handleConfirmRefund() {
-    if (!refundTarget) return;
+    if (sample || !refundTarget) return;
     setBusy(true);
     setErrorMsg(null);
     try {
@@ -599,8 +844,8 @@ export default function SalesClient({ initialData }: { initialData: SalesWorkspa
   function jumpToOrder(order: boolean) {
     setMobileCartOpen(order);
     const target = document.getElementById(order ? 'current-order' : 'counter-menu');
-    target?.focus({preventScroll:true});
-    target?.scrollIntoView({block:'start'});
+    target?.focus({ preventScroll: true });
+    target?.scrollIntoView({ block: 'start' });
   }
 
   const filteredMenu = data.menuItems.filter((item) => {
@@ -611,20 +856,22 @@ export default function SalesClient({ initialData }: { initialData: SalesWorkspa
     return true;
   });
 
+  const canSave = !busy && cart.length > 0 && data.v2MigrationApplied;
   const totalItemCount = cart.reduce((s, l) => s + l.quantity, 0);
 
   return (
     <AppShell
       activePath="/sales"
-      title="Counter Billing"
-      subtitle={`${businessDate} · ${data.bills.length} bill(s) today · Day ${data.dayStatus.replace('_', ' ')}`}
+      title="Sales & Counter"
+      subtitle={`${sample ? 'Sample counter' : 'Live counter'} · ${businessDate} · ${data.dayStatus.replace('_', ' ')}`}
       controls={
         <>
           <div className="mode-toggle" role="tablist" onKeyDown={navigateTabs} aria-label="Counter views">
             <button
               type="button"
               role="tab"
-              aria-selected={activeTab === 'new'} tabIndex={activeTab === 'new' ? 0 : -1}
+              aria-selected={activeTab === 'new'}
+              tabIndex={activeTab === 'new' ? 0 : -1}
               className={`mode-btn${activeTab === 'new' ? ' active' : ''}`}
               onClick={() => setActiveTab('new')}
             >
@@ -633,29 +880,32 @@ export default function SalesClient({ initialData }: { initialData: SalesWorkspa
             <button
               type="button"
               role="tab"
-              aria-selected={activeTab === 'held'} tabIndex={activeTab === 'held' ? 0 : -1}
-              className={`mode-btn${activeTab === 'held' ? ' active' : ''}`}
-              onClick={() => setActiveTab('held')}
-            >
-              Held ({data.heldOrders.length})
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeTab === 'history'} tabIndex={activeTab === 'history' ? 0 : -1}
-              className={`mode-btn${activeTab === 'history' ? ' active' : ''}`}
+              aria-selected={activeTab === 'orders'}
+              tabIndex={activeTab === 'orders' ? 0 : -1}
+              className={'mode-btn' + (activeTab === 'orders' ? ' active' : '')}
               onClick={() => {
-                setActiveTab('history');
-                searchHistory();
+                setActiveTab('orders');
+                void searchHistory();
               }}
             >
-              Bill History
+              Orders ({data.heldOrders.length} active)
             </button>
           </div>
+          <button
+            type="button"
+            className="link-btn"
+            disabled={busy}
+            onClick={() => {
+              if (!cart.length || window.confirm('Switch counters and clear the unsaved cart?')) switchMode();
+            }}
+          >
+            {sample ? 'Use live counter' : 'Try sample counter'}
+          </button>
           <div className="control-group">
             <label htmlFor="sales-date">Date</label>
             <input
               id="sales-date"
+              disabled={sample || busy || !!cart.length}
               type="date"
               value={businessDate}
               onChange={(e) => {
@@ -664,10 +914,20 @@ export default function SalesClient({ initialData }: { initialData: SalesWorkspa
               }}
             />
           </div>
-          <button type="button" className="btn-secondary" disabled={busy} onClick={() => handleDayStatus('closed')}>
+          <button
+            type="button"
+            className="btn-secondary"
+            disabled={sample || busy}
+            onClick={() => handleDayStatus('closed')}
+          >
             Close Day
           </button>
-          <button type="button" className="btn-secondary" disabled={busy} onClick={() => handleDayStatus('confirmed_zero')}>
+          <button
+            type="button"
+            className="btn-secondary"
+            disabled={sample || busy}
+            onClick={() => handleDayStatus('confirmed_zero')}
+          >
             Confirm ₹0
           </button>
         </>
@@ -679,7 +939,9 @@ export default function SalesClient({ initialData }: { initialData: SalesWorkspa
           <div>{errorMsg}</div>
           {staleChanges.length > 0 && (
             <ul style={{ margin: '6px 0 0 18px', padding: 0 }}>
-              {staleChanges.map((c, i) => <li key={i}>{c}</li>)}
+              {staleChanges.map((c, i) => (
+                <li key={i}>{c}</li>
+              ))}
             </ul>
           )}
         </div>
@@ -688,7 +950,9 @@ export default function SalesClient({ initialData }: { initialData: SalesWorkspa
         <div role="status" className="alert-banner warn">
           <strong>Review changes in resumed order:</strong>
           <ul style={{ margin: '6px 0 0 18px', padding: 0 }}>
-            {staleChanges.map((c, i) => <li key={i}>{c}</li>)}
+            {staleChanges.map((c, i) => (
+              <li key={i}>{c}</li>
+            ))}
           </ul>
         </div>
       )}
@@ -699,52 +963,41 @@ export default function SalesClient({ initialData }: { initialData: SalesWorkspa
       )}
 
       {activeTab === 'new' && (
-        <div className="pos-workspace">
+        <div className="pos-workspace counter-layout" inert={busy} aria-busy={busy}>
           {/* Left: Product List & Held Queue */}
           <div className="primary-stack" id="counter-menu" tabIndex={-1}>
-            {data.heldOrders.length > 0 && (
-              <section aria-label="Held orders queue">
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-                  <strong style={{ fontSize: '0.86rem', color: 'var(--ink-secondary)' }}>
-                    Order Queue · Held ({data.heldOrders.length})
-                  </strong>
-                  <button type="button" className="link-btn" style={{ minHeight: 30, padding: '3px 10px', fontSize: '0.75rem' }} onClick={() => setActiveTab('held')}>
-                    View all
-                  </button>
-                </div>
-                <div className="ticket-strip">
-                  {data.heldOrders.slice(0, 6).map((ticket) => (
-                    <button
-                      key={ticket.id}
-                      type="button"
-                      className="ticket-card"
-                      onClick={() => handleResumeHeld(ticket)}
-                    >
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                        <strong style={{ fontSize: '0.86rem' }}>{ticket.ticketLabel}</strong>
-                        <span className="status-pill pill-warn" style={{ fontSize: '0.68rem', padding: '2px 7px' }}>
-                          {ticket.orderType === 'takeaway' ? 'Takeaway' : 'Dine-in'}
-                        </span>
-                      </div>
-                      <div style={{ fontSize: '0.76rem', color: 'var(--ink-muted)' }}>
-                        {ticket.items.reduce((s, l) => s + l.quantity, 0)} item(s) · <strong>{formatInr(ticket.estimatedTotalPaise)}</strong>
-                      </div>
-                    </button>
-                  ))}
-                </div>
-              </section>
-            )}
-
+            <header className="counter-menu-head">
+              <div>
+                <h2>Menu</h2>
+                <p>{data.menuItems.length} items</p>
+              </div>
+              <button
+                className="link-btn"
+                type="button"
+                onClick={() => {
+                  setActiveTab('orders');
+                  void searchHistory();
+                }}
+              >
+                View orders →
+              </button>
+            </header>
             <div className="pos-toolbar">
-              <SearchBar id="sales-search" label="Search the counter menu" value={search} onChange={setSearch}/>
+              <SearchBar
+                id="sales-search"
+                label="Search the counter menu"
+                value={search}
+                onChange={setSearch}
+              />
 
               <fieldset className="pos-cat-strip" aria-label="Menu categories">
                 <button
                   type="button"
                   className={`pos-cat-pill${categoryFilter === 'all' ? ' active' : ''}`}
-                  aria-pressed={categoryFilter === 'all'} onClick={() => setCategoryFilter('all')}
+                  aria-pressed={categoryFilter === 'all'}
+                  onClick={() => setCategoryFilter('all')}
                 >
-              <CategoryIcon name=""/>
+                  <CategoryIcon name="" />
                   All Items
                   <span style={{ opacity: 0.78, fontSize: '0.72rem' }}>({data.menuItems.length})</span>
                 </button>
@@ -755,9 +1008,10 @@ export default function SalesClient({ initialData }: { initialData: SalesWorkspa
                       key={cat.id}
                       type="button"
                       className={`pos-cat-pill${categoryFilter === cat.id ? ' active' : ''}`}
-                      aria-pressed={categoryFilter === cat.id} onClick={() => setCategoryFilter(cat.id)}
+                      aria-pressed={categoryFilter === cat.id}
+                      onClick={() => setCategoryFilter(cat.id)}
                     >
-              <CategoryIcon name={cat.name}/>
+                      <CategoryIcon name={cat.name} />
                       {cat.name}
                       <span style={{ opacity: 0.78, fontSize: '0.72rem' }}>({cnt})</span>
                     </button>
@@ -770,104 +1024,139 @@ export default function SalesClient({ initialData }: { initialData: SalesWorkspa
               <div className="empty-box">No menu items match this filter.</div>
             ) : (
               <section className="dish-grid" aria-label="Counter menu">
-                <PagedItems key={JSON.stringify([search,categoryFilter])}>
-{filteredMenu.map((item) => {
-                  const hasModifiers =
-                    item.sizes.some((s) => !s.isArchived) ||
-                    data.addons.some((a) => item.addonIds.includes(a.id) && a.isAvailable && !a.isArchived);
-                  const plainLine = !hasModifiers
-                    ? cart.find((l) => l.itemId === item.id && !l.sizeId && l.addonIds.length === 0 && !l.prepNote)
-                    : undefined;
+                <PagedItems key={JSON.stringify([search, categoryFilter])}>
+                  {filteredMenu.map((item) => {
+                    const hasModifiers =
+                      item.sizes.some((s) => !s.isArchived) ||
+                      data.addons.some((a) => item.addonIds.includes(a.id) && a.isAvailable && !a.isArchived);
+                    return (
+                      <article
+                        key={item.id}
+                        className={`pos-dish-card${!item.isEffectivelyAvailable ? ' unavailable' : ''}`}
+                      >
+                        <div className="pos-dish-thumb">
+                          <ProductImage name={item.name} photo={item.photoStorageId} />
+                          <span
+                            style={{
+                              position: 'absolute',
+                              top: 8,
+                              left: 8,
+                              background: 'var(--surface)',
+                              color: 'var(--ink-secondary)',
+                              fontSize: '0.68rem',
+                              fontWeight: 700,
+                              padding: '2px 8px',
+                              borderRadius: 'var(--round)',
+                              border: '1px solid var(--border)',
+                            }}
+                          >
+                            {item.categoryName}
+                          </span>
+                        </div>
 
-                  return (
-                    <article
-                      key={item.id}
-                      className={`pos-dish-card${!item.isEffectivelyAvailable ? ' unavailable' : ''}`}
-                    >
-                      <div className="pos-dish-thumb">
-                        <ProductImage name={item.name} photo={item.photoStorageId}/>
-                        <span
+                        <div
                           style={{
-                            position: 'absolute',
-                            top: 8,
-                            left: 8,
-                            background: 'var(--surface)',
-                            color: 'var(--ink-secondary)',
-                            fontSize: '0.68rem',
-                            fontWeight: 700,
-                            padding: '2px 8px',
-                            borderRadius: 'var(--round)',
-                            border: '1px solid var(--border)',
+                            padding: '12px 13px',
+                            display: 'flex',
+                            flexDirection: 'column',
+                            gap: 8,
+                            flex: 1,
                           }}
                         >
-                          {item.categoryName}
-                        </span>
-                      </div>
-
-                      <div style={{ padding: '12px 13px', display: 'flex', flexDirection: 'column', gap: 8, flex: 1 }}>
-                        <div>
-                          <div style={{ fontWeight: 700, fontSize: '0.93rem', lineHeight: 1.25 }}>{item.name}</div>
-                          {item.description && <p className="dish-description">{item.description}</p>}
-                          {(hasModifiers || item.itemType === 'combo') && (
-                            <div style={{ fontSize: '0.72rem', color: 'var(--ink-muted)', marginTop: 2 }}>
-                              {item.itemType === 'combo' ? 'Combo meal' : 'Customizable'}
+                          <div>
+                            <div style={{ fontWeight: 700, fontSize: '0.93rem', lineHeight: 1.25 }}>
+                              {item.name}
                             </div>
-                          )}
-                        </div>
+                            {item.description && <p className="dish-description">{item.description}</p>}
+                            {(hasModifiers || item.itemType === 'combo') && (
+                              <div style={{ fontSize: '0.72rem', color: 'var(--ink-muted)', marginTop: 2 }}>
+                                {item.itemType === 'combo' ? 'Combo meal' : 'Customizable'}
+                              </div>
+                            )}
+                          </div>
 
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 'auto', paddingTop: 4, gap: 6 }}>
-                          <strong style={{ fontSize: '1rem', fontWeight: 800, color: 'var(--ink)', fontVariantNumeric: 'tabular-nums' }}>
-                            {formatInr(item.walkInPricePaise)}
-                          </strong>
-
-                          {!item.isEffectivelyAvailable ? (
-                            <span className="status-pill pill-danger" style={{ fontSize: '0.7rem' }}>
-                              {item.unavailableReason || 'Sold Out'}
-                            </span>
-                          ) : plainLine ? (
-                            <fieldset className="qty-stepper" aria-label={`Quantity of ${item.name}`}>
-                              <button type="button" onClick={() => updateCartQty(plainLine.key, -1)} aria-label={`Decrease ${item.name}`}>−</button>
-                              <span>{plainLine.quantity}</span>
-                              <button type="button" disabled={!data.migrationApplied} onClick={() => updateCartQty(plainLine.key, 1)} aria-label={`Increase ${item.name}`}>+</button>
-                            </fieldset>
-                          ) : (
-                            <button
-                              type="button"
-                              className="round-action" aria-label={`Add ${item.name}`}
-                              disabled={!data.migrationApplied}
-                              onClick={() => handleMenuCardClick(item)}
+                          <div
+                            style={{
+                              display: 'flex',
+                              justifyContent: 'space-between',
+                              alignItems: 'center',
+                              marginTop: 'auto',
+                              paddingTop: 4,
+                              gap: 6,
+                            }}
+                          >
+                            <strong
+                              style={{
+                                fontSize: '1rem',
+                                fontWeight: 800,
+                                color: 'var(--ink)',
+                                fontVariantNumeric: 'tabular-nums',
+                              }}
                             >
-                              +
-                            </button>
-                          )}
+                              {formatInr(item.walkInPricePaise)}
+                            </strong>
+
+                            {!item.isEffectivelyAvailable ? (
+                              <span className="status-pill pill-danger" style={{ fontSize: '0.7rem' }}>
+                                {item.unavailableReason || 'Sold Out'}
+                              </span>
+                            ) : (
+                              <button
+                                type="button"
+                                className="counter-add"
+                                aria-label={`Add ${item.name}`}
+                                disabled={!data.migrationApplied}
+                                onClick={() => handleMenuCardClick(item)}
+                              >
+                                + Add
+                              </button>
+                            )}
+                          </div>
                         </div>
-                      </div>
-                    </article>
-                  );
-                })}
-              </PagedItems>
-          </section>
+                      </article>
+                    );
+                  })}
+                </PagedItems>
+              </section>
             )}
           </div>
 
-          {/* Right: Persistent Cart Details Drawer */}
+          {/* Right: Persistent Current order Drawer */}
           <aside className="context-rail" id="current-order" tabIndex={-1} aria-label="Current order">
             <section className="panel pos-cart-panel">
               <div className="panel-header" style={{ marginBottom: 0 }}>
                 <div>
-                  <h2 className="panel-title">Cart Details</h2>
+                  <h2 className="panel-title">Current order</h2>
                   <p className="panel-sub">
-                    {activeHeldId ? 'Resumed held ticket' : `${totalItemCount} item(s) in order`}
+                    {activeHeldId
+                      ? 'Active · #' + activeHeldId.slice(-6).toUpperCase()
+                      : `${totalItemCount} item(s) in order`}
                   </p>
                 </div>
                 <div style={{ display: 'flex', gap: 6 }}>
                   {mobileCartOpen && (
-                    <button type="button" className="link-btn" style={{ minHeight: 32, padding: '4px 10px' }} onClick={() => jumpToOrder(false)}>
+                    <button
+                      type="button"
+                      className="link-btn"
+                      style={{ minHeight: 32, padding: '4px 10px' }}
+                      onClick={() => jumpToOrder(false)}
+                    >
                       Menu
                     </button>
                   )}
                   {(cart.length > 0 || phoneInput || nameInput) && (
-                    <button type="button" className="btn-danger" style={{ minHeight: 32, padding: '4px 10px', fontSize: '0.76rem' }} onClick={resetOrder}>
+                    <button
+                      type="button"
+                      className="btn-danger"
+                      style={{ minHeight: 32, padding: '4px 10px', fontSize: '0.76rem' }}
+                      onClick={() => {
+                        if (
+                          !cart.length ||
+                          window.confirm('Clear this counter draft? Saved active orders stay in Orders.')
+                        )
+                          resetOrder();
+                      }}
+                    >
                       Clear
                     </button>
                   )}
@@ -893,7 +1182,7 @@ export default function SalesClient({ initialData }: { initialData: SalesWorkspa
                   style={{ flex: 1 }}
                   onClick={() => {
                     setOrderType('takeaway');
-                    if (packagingRupees === '0' || packagingRupees === '') setPackagingRupees('10');
+                    setPackagingRupees('0');
                     resetIdempotencyKey();
                   }}
                 >
@@ -901,209 +1190,375 @@ export default function SalesClient({ initialData }: { initialData: SalesWorkspa
                 </button>
               </fieldset>
 
-              {/* Customer Box */}
-              <div style={{ background: 'var(--surface-muted)', border: '1px solid var(--border)', borderRadius: 'var(--radius-md)', padding: '10px 12px', display: 'flex', flexDirection: 'column', gap: 7 }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <span style={{ fontSize: '0.76rem', fontWeight: 700, color: 'var(--ink-secondary)' }}>
-                    Customer Information
-                  </span>
-                  {(linkedCustomer || phoneInput || nameInput) ? (
-                    <button type="button" className="link-btn" onClick={clearCustomerDraft} style={{ minHeight: 24, padding: '2px 8px', fontSize: '0.7rem' }}>
-                      Switch to Guest
-                    </button>
-                  ) : (
-                    <span className="status-pill pill-muted" style={{ fontSize: '0.68rem', padding: '1px 7px' }}>Guest checkout</span>
-                  )}
+              <label className="field-label">
+                Order name
+                <input
+                  className="field-input"
+                  value={ticketLabel}
+                  maxLength={60}
+                  placeholder="Table, pickup name or guest"
+                  onChange={(e) => setTicketLabel(e.target.value)}
+                />
+              </label>
+              {/* Cart Items */}
+              {cart.length === 0 && (
+                <div className="empty-box" style={{ textAlign: 'center' }}>
+                  Your order is empty. Choose Add on a menu item.
                 </div>
-
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 7 }}>
-                  <input
-                    type="tel"
-                    inputMode="numeric"
-                    placeholder="Phone (10 digits)"
-                    aria-label="Customer phone"
-                    value={phoneInput}
-                    onChange={(e) => handlePhoneChange(e.target.value)}
-                    className="field-input"
-                    style={{ minHeight: 36, padding: '6px 9px', fontSize: '0.82rem' }}
-                  />
-                  <input
-                    type="text"
-                    placeholder="Customer name"
-                    aria-label="Customer name"
-                    value={nameInput}
-                    onChange={(e) => handleNameChange(e.target.value)}
-                    className="field-input"
-                    style={{ minHeight: 36, padding: '6px 9px', fontSize: '0.82rem' }}
-                  />
-                </div>
-
-                {linkedCustomer && (
-                  <div className="status-pill pill-accent" style={{ justifyContent: 'space-between', width: '100%', padding: '5px 9px' }}>
-                    <span>{linkedCustomer.name} · {linkedCustomer.lastVisitDate ?? 'First visit'}</span>
-                    <strong>{linkedCustomer.loyaltyBalance ?? 0} pts</strong>
-                  </div>
-                )}
-
-                {nameSuggestions.length > 0 && !linkedCustomer && (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                    {nameSuggestions.map((s) => (
-                      <button
-                        key={s.id}
-                        type="button"
-                        className="link-btn"
-                        style={{ justifyContent: 'space-between', width: '100%', fontSize: '0.76rem', minHeight: 32, padding: '4px 9px' }}
-                        onClick={() => {
-                          setLinkedCustomer(s);
-                          setPhoneInput(s.phoneDisplay);
-                          setNameInput(s.name);
-                          setNameSuggestions([]);
-                          setPhoneConflict(null);
-                          resetIdempotencyKey();
-                        }}
-                      >
-                        <span>{s.name} ({s.phoneDisplay})</span>
-                        <strong>{s.loyaltyBalance ?? 0} pts</strong>
-                      </button>
-                    ))}
-                  </div>
-                )}
-
-                {phoneConflict && (
-                  <div className="alert-banner warn" style={{ padding: '7px 9px', fontSize: '0.76rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
-                    <span>Phone belongs to <strong>{phoneConflict.name}</strong></span>
-                    <button
-                      type="button"
-                      className="link-btn"
-                      style={{ minHeight: 28, padding: '2px 8px', fontSize: '0.72rem' }}
-                      onClick={() => {
-                        setLinkedCustomer(phoneConflict);
-                        setNameInput(phoneConflict.name);
-                        setPhoneInput(phoneConflict.phoneDisplay);
-                        setPhoneConflict(null);
-                        resetIdempotencyKey();
+              )}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  {cart.map((line) => (
+                    <div
+                      className="bill-line"
+                      key={line.key}
+                      style={{
+                        border: '1px solid var(--border)',
+                        borderRadius: 'var(--radius-md)',
+                        padding: '9px 10px',
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        gap: 8,
                       }}
                     >
-                      Use Existing
-                    </button>
-                  </div>
-                )}
-
-                <details style={{ fontSize: '0.75rem', color: 'var(--ink-muted)' }}>
-                  <summary style={{ cursor: 'pointer' }}>Optional address &amp; private notes</summary>
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 6 }}>
-                    <input aria-label="Customer address"
-                      type="text"
-                      placeholder="Address (optional)"
-                      value={addressInput}
-                      onChange={(e) => setAddressInput(e.target.value)}
-                      className="field-input"
-                      style={{ minHeight: 34, padding: '5px 8px', fontSize: '0.8rem' }}
-                    />
-                    <input aria-label="Private customer note"
-                      type="text"
-                      placeholder="Private note (kept off receipts)"
-                      value={notesInput}
-                      onChange={(e) => setNotesInput(e.target.value)}
-                      className="field-input"
-                      style={{ minHeight: 34, padding: '5px 8px', fontSize: '0.8rem' }}
-                    />
-                  </div>
-                </details>
-              </div>
-
-              {/* Cart Items */}
-              {cart.length === 0 ? (
-                <div className="empty-box" style={{ textAlign: 'center' }}>
-                  Add an in-stock item to start an order.
-                </div>
-              ) : (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                    {cart.map((line) => (
-                      <div className="bill-line" key={line.key} style={{ border: '1px solid var(--border)', borderRadius: 'var(--radius-md)', padding: '9px 10px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                        <ProductImage name={line.itemName} photo={data.menuItems.find(item=>item.id===line.itemId)?.photoStorageId}/>
-                        <div style={{ minWidth: 0 }}>
-                          <div style={{ fontWeight: 700, fontSize: '0.84rem' }}>{line.itemName}</div>
-                          {line.sizeLabel && <div style={{ color: 'var(--ink-muted)', fontSize: '0.73rem' }}>Size: {line.sizeLabel}</div>}
-                          {line.addonLabels.length > 0 && <div style={{ color: 'var(--ink-muted)', fontSize: '0.73rem' }}>+ {line.addonLabels.join(', ')}</div>}
-                          {line.prepNote && <div className="note-chip" style={{ color: 'var(--accent-deep)', fontSize: '0.73rem' }}>Note: {line.prepNote}</div>}
-                          <div style={{ fontSize: '0.78rem', marginTop: 3, fontWeight: 600 }}>
-                            {formatInr(line.unitPricePaise)} × {line.quantity} = <strong>{formatInr(line.unitPricePaise * line.quantity)}</strong>
+                      <ProductImage
+                        name={line.itemName}
+                        photo={data.menuItems.find((item) => item.id === line.itemId)?.photoStorageId}
+                      />
+                      <div style={{ minWidth: 0 }}>
+                        <div style={{ fontWeight: 700, fontSize: '0.84rem' }}>{line.itemName}</div>
+                        {line.sizeLabel && (
+                          <div style={{ color: 'var(--ink-muted)', fontSize: '0.73rem' }}>
+                            Size: {line.sizeLabel}
                           </div>
+                        )}
+                        {line.addonLabels.length > 0 && (
+                          <div style={{ color: 'var(--ink-muted)', fontSize: '0.73rem' }}>
+                            + {line.addonLabels.join(', ')}
+                          </div>
+                        )}
+                        {line.prepNote && (
+                          <div
+                            className="note-chip"
+                            style={{ color: 'var(--accent-deep)', fontSize: '0.73rem' }}
+                          >
+                            Note: {line.prepNote}
+                          </div>
+                        )}
+                        <div style={{ fontSize: '0.78rem', marginTop: 3, fontWeight: 600 }}>
+                          {formatInr(line.unitPricePaise)} × {line.quantity} ={' '}
+                          <strong>{formatInr(line.unitPricePaise * line.quantity)}</strong>
                         </div>
+                      </div>
 
-                        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 4, flexShrink: 0 }}>
-                          <div className="qty-stepper">
-                            <button type="button" onClick={() => updateCartQty(line.key, -1)} aria-label="Decrease quantity">−</button>
-                            <span>{line.quantity}</span>
-                            <button type="button" onClick={() => updateCartQty(line.key, 1)} aria-label="Increase quantity">+</button>
-                          </div>
-                          <button type="button" className="link-btn" style={{ minHeight: 24, padding: '1px 7px', fontSize: '0.7rem' }} onClick={() => openLineEditor(line)}>
-                            Edit / Note
+                      <div
+                        style={{
+                          display: 'flex',
+                          flexDirection: 'column',
+                          alignItems: 'flex-end',
+                          gap: 4,
+                          flexShrink: 0,
+                        }}
+                      >
+                        <div className="qty-stepper">
+                          <button
+                            type="button"
+                            onClick={() => updateCartQty(line.key, -1)}
+                            aria-label="Decrease quantity"
+                          >
+                            −
+                          </button>
+                          <span>{line.quantity}</span>
+                          <button
+                            type="button"
+                            onClick={() => updateCartQty(line.key, 1)}
+                            aria-label="Increase quantity"
+                          >
+                            +
                           </button>
                         </div>
-                      </div>
-                    ))}
-                  </div>
-
-                  {/* Discount / Packaging / Loyalty */}
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 7, background: 'var(--surface-muted)', padding: '9px 11px', borderRadius: 'var(--radius-sm)' }}>
-                    <div style={{ display: 'flex', gap: 6, alignItems: 'center', justifyContent: 'space-between', fontSize: '0.78rem' }}>
-                      <label htmlFor="disc-val" style={{ fontWeight: 600 }}>Discount</label>
-                      <div style={{ display: 'flex', gap: 6 }}>
-                        <select
-                          aria-label="Discount type"
-                          value={discountType}
-                          onChange={(e) => {
-                            setDiscountType(e.target.value as DiscountType);
-                            resetIdempotencyKey();
-                          }}
-                          className="field-select"
-                          style={{ minHeight: 32, padding: '3px 7px', fontSize: '0.78rem', width: 'auto' }}
+                        <button
+                          type="button"
+                          className="link-btn"
+                          style={{ minHeight: 24, padding: '1px 7px', fontSize: '0.7rem' }}
+                          onClick={() => openLineEditor(line)}
                         >
-                          <option value="flat">₹ Flat</option>
-                          <option value="percent">% Pct</option>
-                        </select>
-                        <input
-                          id="disc-val"
-                          type="number"
-                          min="0"
-                          step="0.01"
-                          placeholder="0"
-                          value={discountInputStr}
-                          onChange={(e) => {
-                            setDiscountInputStr(e.target.value);
-                            resetIdempotencyKey();
-                          }}
-                          className="field-input"
-                          style={{ minHeight: 32, width: 82, padding: '3px 7px', fontSize: '0.8rem' }}
-                        />
+                          Edit / Note
+                        </button>
                       </div>
                     </div>
+                  ))}
+                </div>
 
-                    {orderType === 'takeaway' && (
-                      <div style={{ display: 'flex', gap: 6, alignItems: 'center', justifyContent: 'space-between', fontSize: '0.78rem' }}>
-                        <label htmlFor="pkg-charge" style={{ fontWeight: 600 }}>Packaging (₹)</label>
-                        <input
-                          id="pkg-charge"
-                          type="number"
-                          min="0"
-                          step="1"
-                          value={packagingRupees}
-                          onChange={(e) => {
-                            setPackagingRupees(e.target.value);
-                            resetIdempotencyKey();
-                          }}
-                          className="field-input"
-                          style={{ minHeight: 32, width: 82, padding: '3px 7px', fontSize: '0.8rem' }}
-                        />
+                <details className="customer-fields">
+                  <summary>Customer · {linkedCustomer?.name || nameInput || 'Guest'}</summary>
+                  {/* Customer Box */}
+                  <div
+                    style={{
+                      background: 'var(--surface-muted)',
+                      border: '1px solid var(--border)',
+                      borderRadius: 'var(--radius-md)',
+                      padding: '10px 12px',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 7,
+                    }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <span style={{ fontSize: '0.76rem', fontWeight: 700, color: 'var(--ink-secondary)' }}>
+                        Customer Information
+                      </span>
+                      {linkedCustomer || phoneInput || nameInput ? (
+                        <button
+                          type="button"
+                          className="link-btn"
+                          onClick={clearCustomerDraft}
+                          style={{ minHeight: 24, padding: '2px 8px', fontSize: '0.7rem' }}
+                        >
+                          Switch to Guest
+                        </button>
+                      ) : (
+                        <span
+                          className="status-pill pill-muted"
+                          style={{ fontSize: '0.68rem', padding: '1px 7px' }}
+                        >
+                          Guest checkout
+                        </span>
+                      )}
+                    </div>
+
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 7 }}>
+                      <input
+                        type="tel"
+                        inputMode="numeric"
+                        placeholder="Phone (10 digits)"
+                        aria-label="Customer phone"
+                        value={phoneInput}
+                        onChange={(e) => handlePhoneChange(e.target.value)}
+                        className="field-input"
+                        style={{ minHeight: 36, padding: '6px 9px', fontSize: '0.82rem' }}
+                      />
+                      <input
+                        type="text"
+                        placeholder="Customer name"
+                        aria-label="Customer name"
+                        value={nameInput}
+                        onChange={(e) => handleNameChange(e.target.value)}
+                        className="field-input"
+                        style={{ minHeight: 36, padding: '6px 9px', fontSize: '0.82rem' }}
+                      />
+                    </div>
+
+                    {linkedCustomer && (
+                      <div
+                        className="status-pill pill-accent"
+                        style={{ justifyContent: 'space-between', width: '100%', padding: '5px 9px' }}
+                      >
+                        <span>
+                          {linkedCustomer.name} · {linkedCustomer.lastVisitDate ?? 'First visit'}
+                        </span>
+                        <strong>{linkedCustomer.loyaltyBalance ?? 0} pts</strong>
                       </div>
                     )}
 
-                    {linkedCustomer && data.loyaltySettings.isEnabled && (linkedCustomer.loyaltyBalance ?? 0) >= data.loyaltySettings.minRedeemPoints && (
-                      <div style={{ display: 'flex', gap: 6, alignItems: 'center', justifyContent: 'space-between', fontSize: '0.78rem' }}>
-                        <label htmlFor="redeem-pts" style={{ fontWeight: 600 }}>Redeem pts ({linkedCustomer.loyaltyBalance})</label>
+                    {nameSuggestions.length > 0 && !linkedCustomer && (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                        {nameSuggestions.map((s) => (
+                          <button
+                            key={s.id}
+                            type="button"
+                            className="link-btn"
+                            style={{
+                              justifyContent: 'space-between',
+                              width: '100%',
+                              fontSize: '0.76rem',
+                              minHeight: 32,
+                              padding: '4px 9px',
+                            }}
+                            onClick={() => {
+                              setLinkedCustomer(s);
+                              setPhoneInput(s.phoneDisplay);
+                              setNameInput(s.name);
+                              setNameSuggestions([]);
+                              setPhoneConflict(null);
+                              resetIdempotencyKey();
+                            }}
+                          >
+                            <span>
+                              {s.name} ({s.phoneDisplay})
+                            </span>
+                            <strong>{s.loyaltyBalance ?? 0} pts</strong>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+
+                    {phoneConflict && (
+                      <div
+                        className="alert-banner warn"
+                        style={{
+                          padding: '7px 9px',
+                          fontSize: '0.76rem',
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          alignItems: 'center',
+                          gap: 6,
+                        }}
+                      >
+                        <span>
+                          Phone belongs to <strong>{phoneConflict.name}</strong>
+                        </span>
+                        <button
+                          type="button"
+                          className="link-btn"
+                          style={{ minHeight: 28, padding: '2px 8px', fontSize: '0.72rem' }}
+                          onClick={() => {
+                            setLinkedCustomer(phoneConflict);
+                            setNameInput(phoneConflict.name);
+                            setPhoneInput(phoneConflict.phoneDisplay);
+                            setPhoneConflict(null);
+                            resetIdempotencyKey();
+                          }}
+                        >
+                          Use Existing
+                        </button>
+                      </div>
+                    )}
+
+                    <details style={{ fontSize: '0.75rem', color: 'var(--ink-muted)' }}>
+                      <summary style={{ cursor: 'pointer' }}>Optional address &amp; private notes</summary>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 6 }}>
+                        <input
+                          aria-label="Customer address"
+                          type="text"
+                          placeholder="Address (optional)"
+                          value={addressInput}
+                          onChange={(e) => setAddressInput(e.target.value)}
+                          className="field-input"
+                          style={{ minHeight: 34, padding: '5px 8px', fontSize: '0.8rem' }}
+                        />
+                        <input
+                          aria-label="Private customer note"
+                          type="text"
+                          placeholder="Private note (kept off receipts)"
+                          value={notesInput}
+                          onChange={(e) => setNotesInput(e.target.value)}
+                          className="field-input"
+                          style={{ minHeight: 34, padding: '5px 8px', fontSize: '0.8rem' }}
+                        />
+                      </div>
+                    </details>
+                  </div>
+                </details>
+                {/* Discount / Packaging / Loyalty */}
+                <div
+                  style={{
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 7,
+                    background: 'var(--surface-muted)',
+                    padding: '9px 11px',
+                    borderRadius: 'var(--radius-sm)',
+                  }}
+                >
+                  <div
+                    style={{
+                      display: 'flex',
+                      gap: 6,
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      fontSize: '0.78rem',
+                    }}
+                  >
+                    <label htmlFor="disc-val" style={{ fontWeight: 600 }}>
+                      Discount
+                    </label>
+                    <div style={{ display: 'flex', gap: 6 }}>
+                      <select
+                        aria-label="Discount type"
+                        value={discountType}
+                        onChange={(e) => {
+                          setDiscountType(e.target.value as DiscountType);
+                          resetIdempotencyKey();
+                        }}
+                        className="field-select"
+                        style={{ minHeight: 32, padding: '3px 7px', fontSize: '0.78rem', width: 'auto' }}
+                      >
+                        <option value="flat">₹ Flat</option>
+                        <option value="percent">% Percentage</option>
+                      </select>
+                      <input
+                        id="disc-val"
+                        max={discountType === 'percent' ? 100 : undefined}
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        placeholder="0"
+                        value={discountInputStr}
+                        onChange={(e) => {
+                          setDiscountInputStr(e.target.value);
+                          resetIdempotencyKey();
+                        }}
+                        className="field-input"
+                        style={{ minHeight: 32, width: 82, padding: '3px 7px', fontSize: '0.8rem' }}
+                      />
+                    </div>
+                  </div>
+
+                  {orderType === 'takeaway' && (
+                    <div
+                      style={{
+                        display: 'flex',
+                        gap: 6,
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        fontSize: '0.78rem',
+                      }}
+                    >
+                      <label htmlFor="pkg-charge" style={{ fontWeight: 600 }}>
+                        Packaging (₹)
+                      </label>
+                      <select
+                        disabled={!sample && (scope === 'loading' || scope === 'error')}
+                        id="pkg-charge"
+                        className="field-select"
+                        style={{ width: 'auto', maxWidth: '70%' }}
+                        value={packagingRupees}
+                        onChange={(e) => {
+                          setPackagingRupees(e.target.value);
+                          resetIdempotencyKey();
+                        }}
+                      >
+                        <option value="0">No charge</option>
+                        {options.map((o) => (
+                          <option key={o.paise} value={String(o.paise / 100)}>
+                            {o.label} · {formatInr(o.paise)}
+                          </option>
+                        ))}
+                        {Number(packagingRupees) > 0 &&
+                          !options.some((o) => o.paise === Math.round(Number(packagingRupees) * 100)) && (
+                            <option value={packagingRupees}>Saved charge · ₹{packagingRupees}</option>
+                          )}
+                      </select>
+                    </div>
+                  )}
+
+                  {linkedCustomer &&
+                    data.loyaltySettings.isEnabled &&
+                    (linkedCustomer.loyaltyBalance ?? 0) >= data.loyaltySettings.minRedeemPoints && (
+                      <div
+                        style={{
+                          display: 'flex',
+                          gap: 6,
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          fontSize: '0.78rem',
+                        }}
+                      >
+                        <label htmlFor="redeem-pts" style={{ fontWeight: 600 }}>
+                          Redeem pts ({linkedCustomer.loyaltyBalance})
+                        </label>
                         <input
                           id="redeem-pts"
                           type="number"
@@ -1120,105 +1575,205 @@ export default function SalesClient({ initialData }: { initialData: SalesWorkspa
                         />
                       </div>
                     )}
+                </div>
+
+                {/* Payment Summary */}
+                <div style={{ borderTop: '1px solid var(--border)', paddingTop: 6 }}>
+                  <div className="metric-row" style={{ padding: '4px 0' }}>
+                    <span>Item Subtotal</span>
+                    <span>{formatInr(itemSubtotalPaise)}</span>
                   </div>
-
-                  {/* Payment Summary */}
-                  <div style={{ borderTop: '1px solid var(--border)', paddingTop: 6 }}>
-                    <div className="metric-row" style={{ padding: '4px 0' }}><span>Item Subtotal</span><span>{formatInr(itemSubtotalPaise)}</span></div>
-                    {discountPaise > 0 && <div className="metric-row" style={{ padding: '4px 0', color: 'var(--ok)' }}><span>Discount</span><span>−{formatInr(discountPaise)}</span></div>}
-                    {packagingChargePaise > 0 && <div className="metric-row" style={{ padding: '4px 0' }}><span>Packaging (Takeaway)</span><span>+{formatInr(packagingChargePaise)}</span></div>}
-                    {loyaltyDiscountPaise > 0 && <div className="metric-row" style={{ padding: '4px 0', color: 'var(--ok)' }}><span>Loyalty ({redeemPoints} pts)</span><span>−{formatInr(loyaltyDiscountPaise)}</span></div>}
-                    <div className="metric-row bill-total" style={{ fontSize: '1.12rem', padding: '8px 0 4px' }}>
-                      <strong>Amount Due</strong>
-                      <strong style={{ color: 'var(--accent-deep)' }}>{formatInr(payableTotalPaise)}</strong>
+                  {discountPaise > 0 && (
+                    <div className="metric-row" style={{ padding: '4px 0', color: 'var(--ok)' }}>
+                      <span>Discount</span>
+                      <span>−{formatInr(discountPaise)}</span>
                     </div>
-                  </div>
-
-                  <fieldset className="mode-toggle" aria-label="Payment tender" style={{ width: '100%' }}>
-                    <button type="button" className={`mode-btn${tender === 'cash' ? ' active' : ''}`} style={{ flex: 1 }} onClick={() => setTender('cash')}>Cash</button>
-                    <button type="button" className={`mode-btn${tender === 'upi' ? ' active' : ''}`} style={{ flex: 1 }} onClick={() => setTender('upi')}>UPI</button>
-                  </fieldset>
-
-                  {tender === 'cash' ? (
-                    <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-                      <input
-                        id="cash-received"
-                        type="number"
-                        min="0"
-                        step="0.01"
-                        aria-label="Cash received in rupees"
-                        placeholder={`Exact ${payableTotalPaise / 100}`}
-                        value={cashReceivedRupees}
-                        onChange={(e) => setCashReceivedRupees(e.target.value)}
-                        className="field-input"
-                        style={{ minHeight: 38, flex: 1, fontSize: '0.84rem' }}
-                      />
-                      <span className="status-pill pill-amber">{formatInr(changePaise)} change</span>
-                    </div>
-                  ) : (
-                    <label style={{ fontSize: '0.82rem', display: 'flex', gap: 8, alignItems: 'center', cursor: 'pointer' }}>
-                      <input type="checkbox" checked={upiConfirmed} onChange={(e) => setUpiConfirmed(e.target.checked)} style={{ accentColor: 'var(--accent)', width: 16, height: 16 }} />
-                      I confirm UPI payment of <strong>{formatInr(payableTotalPaise)}</strong> was received
-                    </label>
                   )}
-
-                  <div className="pay-actions">
-                    <button
-                      type="button"
-                      className="btn-secondary"
-                      disabled={busy || !data.v2MigrationApplied}
-                      onClick={handleHoldOrder}
-                    >
-                      Hold
-                    </button>
-                    <button
-                      type="button"
-                      className="btn-amber"
-                      disabled={busy || !data.migrationApplied || (tender === 'upi' && !upiConfirmed)}
-                      onClick={() => submitCheckout(false)}
-                    >
-                      Pay
-                    </button>
-                    <button
-                      type="button"
-                      className="btn-primary"
-                      disabled={busy || !data.migrationApplied || (tender === 'upi' && !upiConfirmed)}
-                      onClick={() => submitCheckout(true)}
-                    >
-                      {busy ? 'Saving…' : 'Pay & Print'}
-                    </button>
+                  {packagingChargePaise > 0 && (
+                    <div className="metric-row" style={{ padding: '4px 0' }}>
+                      <span>Packaging (Takeaway)</span>
+                      <span>+{formatInr(packagingChargePaise)}</span>
+                    </div>
+                  )}
+                  {loyaltyDiscountPaise > 0 && (
+                    <div className="metric-row" style={{ padding: '4px 0', color: 'var(--ok)' }}>
+                      <span>Loyalty ({redeemPoints} pts)</span>
+                      <span>−{formatInr(loyaltyDiscountPaise)}</span>
+                    </div>
+                  )}
+                  <div
+                    className="metric-row bill-total"
+                    style={{ fontSize: '1.12rem', padding: '8px 0 4px' }}
+                  >
+                    <strong>Amount Due</strong>
+                    <strong style={{ color: 'var(--accent-deep)' }}>{formatInr(payableTotalPaise)}</strong>
                   </div>
                 </div>
-              )}
+
+                <fieldset className="mode-toggle" aria-label="Payment tender" style={{ width: '100%' }}>
+                  <button
+                    type="button"
+                    className={`mode-btn${tender === 'cash' ? ' active' : ''}`}
+                    style={{ flex: 1 }}
+                    onClick={() => {
+                      setTender('cash');
+                      resetIdempotencyKey();
+                    }}
+                  >
+                    Cash
+                  </button>
+                  <button
+                    type="button"
+                    className={`mode-btn${tender === 'upi' ? ' active' : ''}`}
+                    style={{ flex: 1 }}
+                    onClick={() => {
+                      setTender('upi');
+                      resetIdempotencyKey();
+                    }}
+                  >
+                    UPI
+                  </button>
+                </fieldset>
+
+                {tender === 'cash' ? (
+                  <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                    <input
+                      id="cash-received"
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      aria-label="Cash received in rupees"
+                      placeholder={`Exact ${payableTotalPaise / 100}`}
+                      value={cashReceivedRupees}
+                      onChange={(e) => {
+                        setCashReceivedRupees(e.target.value);
+                        resetIdempotencyKey();
+                      }}
+                      className="field-input"
+                      style={{ minHeight: 38, flex: 1, fontSize: '0.84rem' }}
+                    />
+                    <span className="status-pill pill-amber">{formatInr(changePaise)} change</span>
+                  </div>
+                ) : (
+                  <label
+                    style={{
+                      fontSize: '0.82rem',
+                      display: 'flex',
+                      gap: 8,
+                      alignItems: 'center',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={upiConfirmed}
+                      onChange={(e) => setUpiConfirmed(e.target.checked)}
+                      style={{ accentColor: 'var(--accent)', width: 16, height: 16 }}
+                    />
+                    I confirm UPI payment of <strong>{formatInr(payableTotalPaise)}</strong> was received
+                  </label>
+                )}
+
+                <div className="counter-actions">
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    disabled={!canSave}
+                    onClick={() => saveOrder('kot')}
+                  >
+                    Print KOT only
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    disabled={!canSave}
+                    onClick={() => saveOrder('both')}
+                  >
+                    Print KOT + bill
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    disabled={!canSave}
+                    onClick={() => saveOrder()}
+                  >
+                    Save active order
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-primary"
+                    disabled={
+                      !cart.length || busy || !data.migrationApplied || (tender === 'upi' && !upiConfirmed)
+                    }
+                    onClick={() => submitCheckout()}
+                  >
+                    {busy ? 'Saving…' : 'Pay & close order'}
+                  </button>
+                </div>
+              </div>
             </section>
           </aside>
         </div>
       )}
 
-      {activeTab === 'held' && (
-        <section className="panel" aria-label="Held orders">
+      {activeTab === 'orders' && (
+        <section className="panel" aria-label="Active orders">
           <div className="panel-header">
             <div>
-              <h2 className="panel-title">Held Orders ({data.heldOrders.length})</h2>
-              <p className="panel-sub">Resuming revalidates live menu stock and prices cleanly.</p>
+              <h2 className="panel-title">Active orders ({data.heldOrders.length})</h2>
+              <p className="panel-sub">Open an order to add items, print or take payment.</p>
             </div>
           </div>
           {data.heldOrders.length === 0 ? (
-            <div className="empty-box">No held orders right now.</div>
+            <div className="empty-box">No active orders.</div>
           ) : (
             <div className="attention-list">
               {data.heldOrders.map((h) => (
-                <div key={h.id} className="attention-item" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+                <div
+                  key={h.id}
+                  className="attention-item"
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    gap: 12,
+                    flexWrap: 'wrap',
+                  }}
+                >
                   <div>
-                    <strong>{h.ticketLabel}</strong> · {h.orderType === 'takeaway' ? 'Takeaway' : 'Dine-in'}
+                    <strong>
+                      {h.ticketLabel} · #{h.id.slice(-6).toUpperCase()}
+                    </strong>{' '}
+                    · {h.orderType === 'takeaway' ? 'Takeaway' : 'Dine-in'}
                     <div className="attention-item-detail">
-                      {h.items.reduce((s, l) => s + l.quantity, 0)} item(s) · Est. {formatInr(h.estimatedTotalPaise)} ·{' '}
-                      {new Date(h.updatedAt).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit' })}
+                      {h.items.reduce((s, l) => s + l.quantity, 0)} item(s) · Est.{' '}
+                      {formatInr(h.estimatedTotalPaise)} ·{' '}
+                      {new Date(h.updatedAt).toLocaleTimeString('en-IN', {
+                        timeZone: 'Asia/Kolkata',
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      })}
                     </div>
                   </div>
                   <div style={{ display: 'flex', gap: 8 }}>
-                    <button type="button" className="btn-primary" style={{ minHeight: 34, padding: '4px 12px' }} onClick={() => handleResumeHeld(h)}>Resume</button>
-                    <button type="button" className="btn-danger" style={{ minHeight: 34, padding: '4px 12px' }} onClick={() => handleDiscardHeld(h.id)}>Discard</button>
+                    <button
+                      type="button"
+                      className="btn-primary"
+                      style={{ minHeight: 34, padding: '4px 12px' }}
+                      disabled={busy}
+                      onClick={() => handleResumeHeld(h)}
+                    >
+                      Open order
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-danger"
+                      style={{ minHeight: 34, padding: '4px 12px' }}
+                      disabled={busy}
+                      onClick={() => handleDiscardHeld(h)}
+                    >
+                      Delete
+                    </button>
                   </div>
                 </div>
               ))}
@@ -1227,23 +1782,33 @@ export default function SalesClient({ initialData }: { initialData: SalesWorkspa
         </section>
       )}
 
-      {activeTab === 'history' && (
+      {activeTab === 'orders' && (
         <section className="panel" aria-label="Bill history">
           <div className="panel-header">
             <div>
-              <h2 className="panel-title">Bill History</h2>
-              <p className="panel-sub">Search by bill number, customer name, or mobile number</p>
+              <h2 className="panel-title">Previous orders</h2>
+              <p className="panel-sub">
+                Latest 50 closed orders across dates. Search by bill, order ID, customer or phone.
+              </p>
             </div>
             <div className="control-group">
               <label htmlFor="hist-search">Search</label>
-              <SearchBar id="hist-search" label="Bill number, name or phone" value={historyQuery} onChange={value=>{setHistoryQuery(value); searchHistory(value);}}/>
+              <SearchBar
+                id="hist-search"
+                label="Bill number, name or phone"
+                value={historyQuery}
+                onChange={(value) => {
+                  setHistoryQuery(value);
+                  searchHistory(value);
+                }}
+              />
             </div>
           </div>
 
           {historyBills.length === 0 ? (
             <div className="empty-box">No matching bills found.</div>
           ) : (
-            <section className="table-wrapper" tabIndex={0}  aria-label="Bill history table">
+            <section className="table-wrapper" tabIndex={0} aria-label="Bill history table">
               <table className="data-table">
                 <thead>
                   <tr>
@@ -1259,7 +1824,12 @@ export default function SalesClient({ initialData }: { initialData: SalesWorkspa
                 <PagedItems key={historyQuery} table columns={7}>
                   {historyBills.map((bill) => (
                     <tr key={bill.id}>
-                      <td><strong>{bill.billNumber}</strong></td>
+                      <td>
+                        <strong>{bill.billNumber}</strong>
+                        {bill.id.startsWith('hold-') && (
+                          <small className="order-code">Order #{bill.id.slice(-6).toUpperCase()}</small>
+                        )}
+                      </td>
                       <td>{bill.businessDate}</td>
                       <td>{bill.customerName ? `${bill.customerName} (${bill.customerPhone})` : 'Guest'}</td>
                       <td style={{ textTransform: 'uppercase' }}>{bill.paymentTender}</td>
@@ -1268,13 +1838,20 @@ export default function SalesClient({ initialData }: { initialData: SalesWorkspa
                           {bill.status === 'paid' ? 'Paid' : 'Refunded'}
                         </span>
                       </td>
-                      <td className="num"><strong>{formatInr(bill.totalPaise)}</strong></td>
+                      <td className="num">
+                        <strong>{formatInr(bill.totalPaise)}</strong>
+                      </td>
                       <td>
                         <div style={{ display: 'flex', gap: 6 }}>
-                          <button type="button" className="link-btn" style={{ minHeight: 32, padding: '3px 10px' }} onClick={() => setReceiptBill(bill)}>
+                          <button
+                            type="button"
+                            className="link-btn"
+                            style={{ minHeight: 32, padding: '3px 10px' }}
+                            onClick={() => setReceiptBill(bill)}
+                          >
                             Reprint
                           </button>
-                          {bill.status === 'paid' && (
+                          {!sample && bill.status === 'paid' && (
                             <button
                               type="button"
                               className="btn-danger"
@@ -1318,59 +1895,85 @@ export default function SalesClient({ initialData }: { initialData: SalesWorkspa
 
       {/* Modifier / Prep Note Picker */}
       {pickingItem && (
-        <dialog ref={el => { if (el && !el.open) el.showModal(); }} onCancel={()=>setPickingItem(null)} className="detail-dialog" aria-labelledby="pick-title">
+        <dialog
+          ref={(el) => {
+            if (el && !el.open) el.showModal();
+          }}
+          onCancel={() => setPickingItem(null)}
+          className="detail-dialog"
+          aria-labelledby="pick-title"
+        >
           <div className="dialog-head">
             <h1 id="pick-title">{editingLineKey ? `Edit ${pickingItem.name}` : pickingItem.name}</h1>
-            <button type="button" className="link-btn" onClick={() => setPickingItem(null)}>Cancel</button>
+            <button type="button" className="link-btn" onClick={() => setPickingItem(null)}>
+              Cancel
+            </button>
           </div>
           <div className="dialog-body" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
             <div className="pick-summary">
-              <ProductImage name={pickingItem.name} photo={pickingItem.photoStorageId}/>
-              <div><strong>{formatInr(pickingItem.walkInPricePaise)}</strong><p>{pickingItem.categoryName}</p>{pickingItem.description}</div>
+              <ProductImage name={pickingItem.name} photo={pickingItem.photoStorageId} />
+              <div>
+                <strong>{formatInr(pickingItem.walkInPricePaise)}</strong>
+                <p>{pickingItem.categoryName}</p>
+                {pickingItem.description}
+              </div>
             </div>
             {pickingItem.sizes.filter((s) => !s.isArchived).length > 0 && (
               <div>
-                <div className="field-label" style={{ marginBottom: 6 }}>Size</div>
+                <div className="field-label" style={{ marginBottom: 6 }}>
+                  Size
+                </div>
                 <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                  {pickingItem.sizes.filter((s) => !s.isArchived).map((s) => (
-                    <button
-                      key={s.id}
-                      type="button"
-                      className={pickedSizeId === s.id ? 'btn-primary' : 'link-btn'}
-                      onClick={() => setPickedSizeId(s.id)}
-                    >
-                      {s.label} ({formatInr(s.effectiveWalkInPaise)})
-                    </button>
-                  ))}
+                  {pickingItem.sizes
+                    .filter((s) => !s.isArchived)
+                    .map((s) => (
+                      <button
+                        key={s.id}
+                        type="button"
+                        className={pickedSizeId === s.id ? 'btn-primary' : 'link-btn'}
+                        onClick={() => setPickedSizeId(s.id)}
+                      >
+                        {s.label} ({formatInr(s.effectiveWalkInPaise)})
+                      </button>
+                    ))}
                 </div>
               </div>
             )}
 
-            {data.addons.filter((a) => pickingItem.addonIds.includes(a.id) && a.isAvailable && !a.isArchived).length > 0 && (
+            {data.addons.filter((a) => pickingItem.addonIds.includes(a.id) && a.isAvailable && !a.isArchived)
+              .length > 0 && (
               <div>
-                <div className="field-label" style={{ marginBottom: 6 }}>Add-ons</div>
+                <div className="field-label" style={{ marginBottom: 6 }}>
+                  Add-ons
+                </div>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                  {data.addons.filter((a) => pickingItem.addonIds.includes(a.id) && a.isAvailable && !a.isArchived).map((addon) => (
-                    <label key={addon.id} className="toggle-tile" style={{ padding: '8px 10px' }}>
-                      <input
-                        type="checkbox"
-                        checked={pickedAddonIds.includes(addon.id)}
-                        onChange={(e) =>
-                          setPickedAddonIds((prev) =>
-                            e.target.checked ? [...prev, addon.id] : prev.filter((id) => id !== addon.id),
-                          )
-                        }
-                      />
-                      <span style={{ fontSize: '0.84rem' }}>{addon.name} (+{formatInr(addon.pricePaise)})</span>
-                    </label>
-                  ))}
+                  {data.addons
+                    .filter((a) => pickingItem.addonIds.includes(a.id) && a.isAvailable && !a.isArchived)
+                    .map((addon) => (
+                      <label key={addon.id} className="toggle-tile" style={{ padding: '8px 10px' }}>
+                        <input
+                          type="checkbox"
+                          checked={pickedAddonIds.includes(addon.id)}
+                          onChange={(e) =>
+                            setPickedAddonIds((prev) =>
+                              e.target.checked ? [...prev, addon.id] : prev.filter((id) => id !== addon.id),
+                            )
+                          }
+                        />
+                        <span style={{ fontSize: '0.84rem' }}>
+                          {addon.name} (+{formatInr(addon.pricePaise)})
+                        </span>
+                      </label>
+                    ))}
                 </div>
               </div>
             )}
 
             <div style={{ display: 'grid', gridTemplateColumns: '100px 1fr', gap: 12 }}>
               <div className="field-group">
-                <label htmlFor="pick-qty" className="field-label">Quantity</label>
+                <label htmlFor="pick-qty" className="field-label">
+                  Quantity
+                </label>
                 <input
                   id="pick-qty"
                   type="number"
@@ -1381,7 +1984,9 @@ export default function SalesClient({ initialData }: { initialData: SalesWorkspa
                 />
               </div>
               <div className="field-group">
-                <label htmlFor="pick-note" className="field-label">Preparation Note (optional)</label>
+                <label htmlFor="pick-note" className="field-label">
+                  Preparation Note (optional)
+                </label>
                 <input
                   id="pick-note"
                   type="text"
@@ -1397,7 +2002,14 @@ export default function SalesClient({ initialData }: { initialData: SalesWorkspa
               type="button"
               className="btn-primary"
               onClick={() => {
-                applyLineToCart(pickingItem, pickedSizeId, pickedAddonIds, pickedQty, pickedPrepNote, editingLineKey);
+                applyLineToCart(
+                  pickingItem,
+                  pickedSizeId,
+                  pickedAddonIds,
+                  pickedQty,
+                  pickedPrepNote,
+                  editingLineKey,
+                );
                 setPickingItem(null);
                 setEditingLineKey(null);
               }}
@@ -1413,19 +2025,43 @@ export default function SalesClient({ initialData }: { initialData: SalesWorkspa
         ref={receiptDialogRef}
         className="detail-dialog receipt-dialog"
         aria-labelledby="receipt-title"
-        onClose={() => setReceiptBill(null)}
+        onClose={() => {
+          setReceiptBill(null);
+          setPrintJob(null);
+        }}
       >
         <div className="dialog-head no-print">
-          <h1 id="receipt-title">Receipt · {receiptBill?.billNumber}</h1>
+          <h1 id="receipt-title">
+            {printJob ? (printJob.both ? 'Kitchen ticket and unpaid bill' : 'Kitchen ticket') : 'Receipt'} ·{' '}
+            {receiptBill?.billNumber}
+          </h1>
           <div style={{ display: 'flex', gap: 8 }}>
             <button type="button" className="btn-primary" onClick={() => window.print()}>
-              Print Receipt ({data.receiptSettings.paperWidth})
+              Print ({data.receiptSettings.paperWidth})
             </button>
-            <button type="button" className="link-btn" onClick={() => setReceiptBill(null)}>Close</button>
+            <button type="button" className="link-btn" onClick={() => setReceiptBill(null)}>
+              Close
+            </button>
           </div>
         </div>
         <div className="dialog-body">
-          {receiptBill && <ReceiptPreview bill={receiptBill} settings={data.receiptSettings} />}
+          {receiptBill && printJob && (
+            <KitchenTicket
+              bill={receiptBill}
+              settings={data.receiptSettings}
+              sample={sample}
+              updated={printJob.updated}
+              label={printJob.label}
+            />
+          )}
+          {receiptBill && (!printJob || printJob.both) && (
+            <ReceiptPreview
+              bill={receiptBill}
+              settings={data.receiptSettings}
+              unpaid={!!printJob}
+              sample={sample}
+            />
+          )}
         </div>
       </dialog>
 
@@ -1438,16 +2074,21 @@ export default function SalesClient({ initialData }: { initialData: SalesWorkspa
       >
         <div className="dialog-head">
           <h1 id="refund-title">Refund Workflow · {refundTarget?.billNumber}</h1>
-          <button type="button" className="link-btn" onClick={() => setRefundTarget(null)}>Cancel</button>
+          <button type="button" className="link-btn" onClick={() => setRefundTarget(null)}>
+            Cancel
+          </button>
         </div>
         <div className="dialog-body" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
           {refundTarget && (
             <>
               <p style={{ margin: 0, fontSize: '0.88rem' }}>
-                Original bill total: <strong>{formatInr(refundTarget.totalPaise)}</strong>. No money or loyalty points are reversed until you confirm below.
+                Original bill total: <strong>{formatInr(refundTarget.totalPaise)}</strong>. No money or
+                loyalty points are reversed until you confirm below.
               </p>
               <div className="field-group">
-                <label htmlFor="ref-tender" className="field-label">Refund Tender</label>
+                <label htmlFor="ref-tender" className="field-label">
+                  Refund Tender
+                </label>
                 <select
                   id="ref-tender"
                   value={refundTender}
@@ -1460,12 +2101,20 @@ export default function SalesClient({ initialData }: { initialData: SalesWorkspa
               </div>
               {refundTender === 'upi' && (
                 <label className="toggle-tile" style={{ padding: '10px 12px' }}>
-                  <input type="checkbox" checked={refundUpiConfirmed} onChange={(e) => setRefundUpiConfirmed(e.target.checked)} />
-                  <span style={{ fontSize: '0.84rem' }}>I confirm I sent the UPI refund of {formatInr(refundTarget.totalPaise)} manually</span>
+                  <input
+                    type="checkbox"
+                    checked={refundUpiConfirmed}
+                    onChange={(e) => setRefundUpiConfirmed(e.target.checked)}
+                  />
+                  <span style={{ fontSize: '0.84rem' }}>
+                    I confirm I sent the UPI refund of {formatInr(refundTarget.totalPaise)} manually
+                  </span>
                 </label>
               )}
               <div className="field-group">
-                <label htmlFor="ref-reason" className="field-label">Refund Reason (required)</label>
+                <label htmlFor="ref-reason" className="field-label">
+                  Refund Reason (required)
+                </label>
                 <input
                   id="ref-reason"
                   type="text"

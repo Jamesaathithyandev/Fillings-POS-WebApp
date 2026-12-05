@@ -1,5 +1,7 @@
 # Current state
 
+Sales & Counter, active order editing, KOT printing, sample orders and packaging settings are ready for owner review. Migration 012 enables shared packaging charges.
+
 The red and orange workspace redesign across all 11 routes, Receipt Design System in Settings (`011_receipt_settings.sql`), and Sales & Counter V2 are ready for owner review on desktop and mobile.
 
 | Area | State |

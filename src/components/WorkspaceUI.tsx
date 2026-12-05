@@ -6,6 +6,11 @@ import { APP_NAV } from '@/lib/nav';
 import { NAV_ICONS } from './AppShell';
 
 const artwork = new Map([
+  ['peri-peri fries', 'peri-peri-fries.webp'],
+  ['margherita pizza', 'margherita-pizza.webp'],
+  ['strawberry shake', 'strawberry-shake.webp'],
+  ['chocolate brownie', 'chocolate-brownie.webp'],
+
   ['paneer tikka sandwich', 'paneer-tikka-sandwich.webp'],
   ['iced vietnamese coffee', 'iced-vietnamese-coffee.webp'],
   ['coffee & sandwich combo', 'coffee-sandwich-combo.png'],

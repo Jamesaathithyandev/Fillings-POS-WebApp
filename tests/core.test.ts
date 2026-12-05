@@ -179,6 +179,8 @@ test('createPaidBill handles idempotent retry, 409 hash conflict, and concurrent
   let customerInsertCalls = 0;
 
   const mockPool = {
+    async connect() { return this; },
+    release() {},
     async query(sql: string, params: unknown[] = []) {
       const q = sql.replace(/\s+/g, ' ').trim();
       if (q === 'BEGIN' || q === 'COMMIT' || q === 'ROLLBACK') {

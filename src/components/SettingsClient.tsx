@@ -1,4 +1,5 @@
 'use client';
+import PackagingSettings from './PackagingSettings';
 
 import { useState, type FormEvent } from 'react';
 import AppShell from '@/components/AppShell';
@@ -161,6 +162,7 @@ export default function SettingsClient({ initialData }: { initialData: SettingsI
       {err && <div role="alert" className="alert-banner danger">{err}</div>}
       {msg && <div role="status" className="alert-banner ok">{msg}</div>}
 
+      <PackagingSettings/>
       {/* Receipt Design System */}
       <section className="panel" aria-labelledby="receipt-designer-heading">
         <div className="panel-header">

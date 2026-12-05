@@ -18,6 +18,47 @@ export function createSalesRouter(): Router {
   const router = Router();
   router.use(requireOwner);
 
+  router.get('/packaging', async (_req, res) => {
+    const pool = getPostgresPool();
+    if (!pool) return res.json({ deviceOnly: true });
+    try {
+      const { rows } = await pool.query('SELECT takeaway_options FROM receipt_settings WHERE id=1');
+      res.json({ options: rows[0]?.takeaway_options });
+    } catch (error) {
+      if (['42703', '42P01'].includes((error as { code: string }).code))
+        return res.json({ deviceOnly: true });
+      res.status(503).json({ error: 'Cannot load packaging options.' });
+    }
+  });
+
+  router.post('/packaging', async (req, res) => {
+    const options = req.body?.options;
+    if (
+      !Array.isArray(options) ||
+      options.length > 50 ||
+      options.some(
+        (o) =>
+          !o ||
+          typeof o.label !== 'string' ||
+          !o.label.trim() ||
+          o.label.length > 40 ||
+          !Number.isSafeInteger(o.paise) ||
+          o.paise < 1 ||
+          o.paise > 10000000,
+      ) ||
+      new Set(options.map((o) => o.paise)).size !== options.length
+    )
+      return res.status(400).json({ error: 'Use named options with distinct positive charges.' });
+    const pool = getPostgresPool();
+    if (!pool) return res.status(503).json({ error: 'Database unavailable.' });
+    await pool.query(
+      `INSERT INTO receipt_settings (id,takeaway_options) VALUES (1,$1::jsonb)
+      ON CONFLICT(id) DO UPDATE SET takeaway_options=EXCLUDED.takeaway_options`,
+      [JSON.stringify(options.map((o) => ({ label: o.label.trim(), paise: o.paise })))],
+    );
+    res.json({ ok: true });
+  });
+
   router.get('/', async (req, res) => {
     const dateParam = typeof req.query.date === 'string' ? req.query.date : undefined;
     const payload = await getSalesWorkspace(getPostgresPool(), dateParam);
@@ -29,7 +70,11 @@ export function createSalesRouter(): Router {
     if (!pool) return res.status(503).json({ error: 'Database unavailable.' });
     const q = typeof req.query.q === 'string' ? req.query.q : undefined;
     const date = typeof req.query.date === 'string' ? req.query.date : undefined;
-    const bills = await searchBillHistory(pool, { query: q, businessDate: date });
+    const bills = await searchBillHistory(pool, {
+      query: q,
+      businessDate: date,
+      allDates: req.query.scope === 'all',
+    });
     res.json({ bills });
   });
 
@@ -83,7 +128,11 @@ export function createSalesRouter(): Router {
   router.delete('/held/:id', async (req, res) => {
     const pool = getPostgresPool();
     if (!pool) return res.status(503).json({ error: 'Database unavailable.' });
-    await deleteHeldOrder(pool, req.params.id);
+    const version = req.query.version;
+    if (typeof version !== 'string' || !Number.isFinite(Date.parse(version)))
+      return res.status(400).json({ error: 'Reload Orders before deleting.' });
+    if (!(await deleteHeldOrder(pool, req.params.id, version)))
+      return res.status(409).json({ error: 'Order changed or is no longer active. Refresh Orders.' });
     res.json({ ok: true });
   });
 
