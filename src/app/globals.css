@@ -91,11 +91,11 @@ textarea {
 .app-shell {
   display: grid;
   grid-template-columns: 218px minmax(0, 1fr);
-  margin: var(--s3);
+  margin: 0;
   background: var(--surface);
-  border-radius: var(--radius-panel);
-  box-shadow: var(--shadow-elevated);
-  min-block-size: calc(100dvh - 24px);
+  border-radius: 0;
+  box-shadow: none;
+  min-block-size: 100dvh;
 }
 
 .left-rail {
@@ -108,9 +108,9 @@ textarea {
   overscroll-behavior: contain;
   background: var(--accent);
   color: var(--surface);
-  block-size: calc(100dvh - 24px);
-  inset-block-start: var(--s3);
-  border-radius: var(--radius-panel) 0 0 var(--radius-panel);
+  block-size: 100dvh;
+  inset-block-start: 0;
+  border-radius: 0;
   gap: var(--s3);
   scrollbar-width: thin;
 }
@@ -257,13 +257,13 @@ textarea {
 .topbar {
   background: var(--surface);
   border-bottom: 1px solid var(--border);
-  padding: 16px 24px;
+  padding: 14px 24px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
   flex-wrap: wrap;
-  border-radius: 0 var(--radius-panel) 0 0;
+  border-radius: 0;
 }
 
 .topbar-title h1 {

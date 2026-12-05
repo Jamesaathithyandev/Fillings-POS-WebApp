@@ -256,20 +256,29 @@ function Counter({
       setLinkedCustomer(null);
       setRedeemPointsInput('');
     }
-    if (!data.customersAvailable || norm.length < 10) return;
+    if (!data.customersAvailable || norm.length < 3) {
+      setNameSuggestions([]);
+      return;
+    }
 
     const res = await fetch(`/api/customers/lookup?q=${encodeURIComponent(norm)}`, { cache: 'no-store' });
     if (res.ok) {
       const json = (await res.json()) as { customers: CustomerProfile[] };
-      const exact = json.customers.find((c) => c.phoneNormalized === norm);
-      if (exact) {
-        if (nameInput.trim() && nameInput.trim().toLowerCase() !== exact.name.toLowerCase()) {
-          setPhoneConflict(exact);
-        } else {
-          setLinkedCustomer(exact);
-          setNameInput(exact.name);
+      if (norm.length >= 10) {
+        const exact = json.customers.find((c) => c.phoneNormalized === norm);
+        if (exact) {
+          if (nameInput.trim() && nameInput.trim().toLowerCase() !== exact.name.toLowerCase()) {
+            setPhoneConflict(exact);
+            setNameSuggestions(json.customers);
+          } else {
+            setLinkedCustomer(exact);
+            setNameInput(exact.name);
+            setNameSuggestions([]);
+          }
+          return;
         }
       }
+      setNameSuggestions(json.customers);
     }
   }
 
@@ -1190,32 +1199,20 @@ function Counter({
                 </button>
               </fieldset>
 
-              <label className="field-label">
-                Order name
-                <input
-                  className="field-input"
-                  value={ticketLabel}
-                  maxLength={60}
-                  placeholder="Table, pickup name or guest"
-                  onChange={(e) => setTicketLabel(e.target.value)}
-                />
-              </label>
               {/* Cart Items */}
-              {cart.length === 0 && (
-                <div className="empty-box" style={{ textAlign: 'center' }}>
-                  Your order is empty. Choose Add on a menu item.
-                </div>
-              )}
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                  {cart.map((line) => (
+              <div className="counter-cart-scroll">
+                {cart.length === 0 ? (
+                  <div className="empty-box" style={{ textAlign: 'center' }}>
+                    Your order is empty. Choose + Add on a menu item.
+                  </div>
+                ) : (
+                  cart.map((line) => (
                     <div
                       className="bill-line"
                       key={line.key}
                       style={{
                         border: '1px solid var(--border)',
                         borderRadius: 'var(--radius-md)',
-                        padding: '9px 10px',
                         display: 'flex',
                         justifyContent: 'space-between',
                         alignItems: 'center',
@@ -1226,27 +1223,27 @@ function Counter({
                         name={line.itemName}
                         photo={data.menuItems.find((item) => item.id === line.itemId)?.photoStorageId}
                       />
-                      <div style={{ minWidth: 0 }}>
-                        <div style={{ fontWeight: 700, fontSize: '0.84rem' }}>{line.itemName}</div>
+                      <div style={{ minWidth: 0, flex: 1 }}>
+                        <div style={{ fontWeight: 700, fontSize: '0.82rem' }}>{line.itemName}</div>
                         {line.sizeLabel && (
-                          <div style={{ color: 'var(--ink-muted)', fontSize: '0.73rem' }}>
+                          <div style={{ color: 'var(--ink-muted)', fontSize: '0.72rem' }}>
                             Size: {line.sizeLabel}
                           </div>
                         )}
                         {line.addonLabels.length > 0 && (
-                          <div style={{ color: 'var(--ink-muted)', fontSize: '0.73rem' }}>
+                          <div style={{ color: 'var(--ink-muted)', fontSize: '0.72rem' }}>
                             + {line.addonLabels.join(', ')}
                           </div>
                         )}
                         {line.prepNote && (
                           <div
                             className="note-chip"
-                            style={{ color: 'var(--accent-deep)', fontSize: '0.73rem' }}
+                            style={{ color: 'var(--accent-deep)', fontSize: '0.72rem' }}
                           >
                             Note: {line.prepNote}
                           </div>
                         )}
-                        <div style={{ fontSize: '0.78rem', marginTop: 3, fontWeight: 600 }}>
+                        <div style={{ fontSize: '0.76rem', marginTop: 2, fontWeight: 600 }}>
                           {formatInr(line.unitPricePaise)} × {line.quantity} ={' '}
                           <strong>{formatInr(line.unitPricePaise * line.quantity)}</strong>
                         </div>
@@ -1257,7 +1254,7 @@ function Counter({
                           display: 'flex',
                           flexDirection: 'column',
                           alignItems: 'flex-end',
-                          gap: 4,
+                          gap: 3,
                           flexShrink: 0,
                         }}
                       >
@@ -1281,184 +1278,178 @@ function Counter({
                         <button
                           type="button"
                           className="link-btn"
-                          style={{ minHeight: 24, padding: '1px 7px', fontSize: '0.7rem' }}
+                          style={{ minHeight: 22, padding: '1px 6px', fontSize: '0.68rem' }}
                           onClick={() => openLineEditor(line)}
                         >
                           Edit / Note
                         </button>
                       </div>
                     </div>
-                  ))}
-                </div>
+                  ))
+                )}
+              </div>
 
-                <details className="customer-fields">
-                  <summary>Customer · {linkedCustomer?.name || nameInput || 'Guest'}</summary>
-                  {/* Customer Box */}
-                  <div
-                    style={{
-                      background: 'var(--surface-muted)',
-                      border: '1px solid var(--border)',
-                      borderRadius: 'var(--radius-md)',
-                      padding: '10px 12px',
-                      display: 'flex',
-                      flexDirection: 'column',
-                      gap: 7,
-                    }}
-                  >
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <span style={{ fontSize: '0.76rem', fontWeight: 700, color: 'var(--ink-secondary)' }}>
-                        Customer Information
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 7, flexShrink: 0 }}>
+                {/* Customer Box with Phone & Name Pop-down */}
+                <div className="customer-pop-wrap">
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <span style={{ fontSize: '0.74rem', fontWeight: 700, color: 'var(--ink-secondary)' }}>
+                      Customer
+                    </span>
+                    {linkedCustomer || phoneInput || nameInput ? (
+                      <button
+                        type="button"
+                        className="link-btn"
+                        onClick={clearCustomerDraft}
+                        style={{ minHeight: 22, padding: '1px 7px', fontSize: '0.68rem' }}
+                      >
+                        Switch to Guest
+                      </button>
+                    ) : (
+                      <span
+                        className="status-pill pill-muted"
+                        style={{ fontSize: '0.66rem', padding: '1px 6px' }}
+                      >
+                        Guest checkout
                       </span>
-                      {linkedCustomer || phoneInput || nameInput ? (
-                        <button
-                          type="button"
-                          className="link-btn"
-                          onClick={clearCustomerDraft}
-                          style={{ minHeight: 24, padding: '2px 8px', fontSize: '0.7rem' }}
-                        >
-                          Switch to Guest
-                        </button>
-                      ) : (
-                        <span
-                          className="status-pill pill-muted"
-                          style={{ fontSize: '0.68rem', padding: '1px 7px' }}
-                        >
-                          Guest checkout
-                        </span>
-                      )}
-                    </div>
-
-                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 7 }}>
-                      <input
-                        type="tel"
-                        inputMode="numeric"
-                        placeholder="Phone (10 digits)"
-                        aria-label="Customer phone"
-                        value={phoneInput}
-                        onChange={(e) => handlePhoneChange(e.target.value)}
-                        className="field-input"
-                        style={{ minHeight: 36, padding: '6px 9px', fontSize: '0.82rem' }}
-                      />
-                      <input
-                        type="text"
-                        placeholder="Customer name"
-                        aria-label="Customer name"
-                        value={nameInput}
-                        onChange={(e) => handleNameChange(e.target.value)}
-                        className="field-input"
-                        style={{ minHeight: 36, padding: '6px 9px', fontSize: '0.82rem' }}
-                      />
-                    </div>
-
-                    {linkedCustomer && (
-                      <div
-                        className="status-pill pill-accent"
-                        style={{ justifyContent: 'space-between', width: '100%', padding: '5px 9px' }}
-                      >
-                        <span>
-                          {linkedCustomer.name} · {linkedCustomer.lastVisitDate ?? 'First visit'}
-                        </span>
-                        <strong>{linkedCustomer.loyaltyBalance ?? 0} pts</strong>
-                      </div>
                     )}
+                  </div>
 
-                    {nameSuggestions.length > 0 && !linkedCustomer && (
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                        {nameSuggestions.map((s) => (
-                          <button
-                            key={s.id}
-                            type="button"
-                            className="link-btn"
-                            style={{
-                              justifyContent: 'space-between',
-                              width: '100%',
-                              fontSize: '0.76rem',
-                              minHeight: 32,
-                              padding: '4px 9px',
-                            }}
-                            onClick={() => {
-                              setLinkedCustomer(s);
-                              setPhoneInput(s.phoneDisplay);
-                              setNameInput(s.name);
-                              setNameSuggestions([]);
-                              setPhoneConflict(null);
-                              resetIdempotencyKey();
-                            }}
-                          >
-                            <span>
-                              {s.name} ({s.phoneDisplay})
-                            </span>
-                            <strong>{s.loyaltyBalance ?? 0} pts</strong>
-                          </button>
-                        ))}
-                      </div>
-                    )}
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
+                    <input
+                      type="tel"
+                      inputMode="numeric"
+                      placeholder="Phone (10 digits)"
+                      aria-label="Customer phone"
+                      value={phoneInput}
+                      onChange={(e) => handlePhoneChange(e.target.value)}
+                      className="field-input"
+                      style={{ minHeight: 33, padding: '4px 8px', fontSize: '0.8rem' }}
+                    />
+                    <input
+                      type="text"
+                      placeholder="Customer name"
+                      aria-label="Customer name"
+                      value={nameInput}
+                      onChange={(e) => handleNameChange(e.target.value)}
+                      className="field-input"
+                      style={{ minHeight: 33, padding: '4px 8px', fontSize: '0.8rem' }}
+                    />
+                  </div>
 
-                    {phoneConflict && (
-                      <div
-                        className="alert-banner warn"
-                        style={{
-                          padding: '7px 9px',
-                          fontSize: '0.76rem',
-                          display: 'flex',
-                          justifyContent: 'space-between',
-                          alignItems: 'center',
-                          gap: 6,
-                        }}
-                      >
-                        <span>
-                          Phone belongs to <strong>{phoneConflict.name}</strong>
-                        </span>
+                  {linkedCustomer && (
+                    <div
+                      className="status-pill pill-accent"
+                      style={{ justifyContent: 'space-between', width: '100%', padding: '3px 8px', fontSize: '0.72rem' }}
+                    >
+                      <span>
+                        {linkedCustomer.name} · {linkedCustomer.lastVisitDate ?? 'First visit'}
+                      </span>
+                      <strong>{linkedCustomer.loyaltyBalance ?? 0} pts</strong>
+                    </div>
+                  )}
+
+                  {nameSuggestions.length > 0 && !linkedCustomer && (
+                    <div className="customer-popdown" role="listbox" aria-label="Matching customers">
+                      {nameSuggestions.map((s) => (
                         <button
+                          key={s.id}
                           type="button"
+                          role="option"
+                          aria-selected={false}
                           className="link-btn"
-                          style={{ minHeight: 28, padding: '2px 8px', fontSize: '0.72rem' }}
+                          style={{
+                            justifyContent: 'space-between',
+                            width: '100%',
+                            fontSize: '0.76rem',
+                            minHeight: 30,
+                            padding: '4px 8px',
+                            border: 0,
+                          }}
                           onClick={() => {
-                            setLinkedCustomer(phoneConflict);
-                            setNameInput(phoneConflict.name);
-                            setPhoneInput(phoneConflict.phoneDisplay);
+                            setLinkedCustomer(s);
+                            setPhoneInput(s.phoneDisplay);
+                            setNameInput(s.name);
+                            setNameSuggestions([]);
                             setPhoneConflict(null);
                             resetIdempotencyKey();
                           }}
                         >
-                          Use Existing
+                          <span>
+                            <strong>{s.name}</strong> ({s.phoneDisplay})
+                          </span>
+                          <span style={{ color: 'var(--accent-deep)', fontWeight: 700 }}>{s.loyaltyBalance ?? 0} pts</span>
                         </button>
-                      </div>
-                    )}
+                      ))}
+                    </div>
+                  )}
 
-                    <details style={{ fontSize: '0.75rem', color: 'var(--ink-muted)' }}>
-                      <summary style={{ cursor: 'pointer' }}>Optional address &amp; private notes</summary>
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 6 }}>
-                        <input
-                          aria-label="Customer address"
-                          type="text"
-                          placeholder="Address (optional)"
-                          value={addressInput}
-                          onChange={(e) => setAddressInput(e.target.value)}
-                          className="field-input"
-                          style={{ minHeight: 34, padding: '5px 8px', fontSize: '0.8rem' }}
-                        />
-                        <input
-                          aria-label="Private customer note"
-                          type="text"
-                          placeholder="Private note (kept off receipts)"
-                          value={notesInput}
-                          onChange={(e) => setNotesInput(e.target.value)}
-                          className="field-input"
-                          style={{ minHeight: 34, padding: '5px 8px', fontSize: '0.8rem' }}
-                        />
-                      </div>
-                    </details>
-                  </div>
-                </details>
+                  {phoneConflict && (
+                    <div
+                      className="alert-banner warn"
+                      style={{
+                        padding: '5px 8px',
+                        fontSize: '0.73rem',
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        gap: 6,
+                      }}
+                    >
+                      <span>
+                        Phone belongs to <strong>{phoneConflict.name}</strong>
+                      </span>
+                      <button
+                        type="button"
+                        className="link-btn"
+                        style={{ minHeight: 24, padding: '1px 7px', fontSize: '0.7rem' }}
+                        onClick={() => {
+                          setLinkedCustomer(phoneConflict);
+                          setNameInput(phoneConflict.name);
+                          setPhoneInput(phoneConflict.phoneDisplay);
+                          setPhoneConflict(null);
+                          setNameSuggestions([]);
+                          resetIdempotencyKey();
+                        }}
+                      >
+                        Use Existing
+                      </button>
+                    </div>
+                  )}
+
+                  <details style={{ fontSize: '0.72rem', color: 'var(--ink-muted)' }}>
+                    <summary style={{ cursor: 'pointer' }}>Optional address &amp; private notes</summary>
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6, marginTop: 4 }}>
+                      <input
+                        aria-label="Customer address"
+                        type="text"
+                        placeholder="Address"
+                        value={addressInput}
+                        onChange={(e) => setAddressInput(e.target.value)}
+                        className="field-input"
+                        style={{ minHeight: 30, padding: '3px 7px', fontSize: '0.76rem' }}
+                      />
+                      <input
+                        aria-label="Private customer note"
+                        type="text"
+                        placeholder="Private note"
+                        value={notesInput}
+                        onChange={(e) => setNotesInput(e.target.value)}
+                        className="field-input"
+                        style={{ minHeight: 30, padding: '3px 7px', fontSize: '0.76rem' }}
+                      />
+                    </div>
+                  </details>
+                </div>
+
                 {/* Discount / Packaging / Loyalty */}
                 <div
                   style={{
                     display: 'flex',
                     flexDirection: 'column',
-                    gap: 7,
+                    gap: 5,
                     background: 'var(--surface-muted)',
-                    padding: '9px 11px',
+                    padding: '6px 9px',
                     borderRadius: 'var(--radius-sm)',
                   }}
                 >
@@ -1468,13 +1459,13 @@ function Counter({
                       gap: 6,
                       alignItems: 'center',
                       justifyContent: 'space-between',
-                      fontSize: '0.78rem',
+                      fontSize: '0.76rem',
                     }}
                   >
                     <label htmlFor="disc-val" style={{ fontWeight: 600 }}>
                       Discount
                     </label>
-                    <div style={{ display: 'flex', gap: 6 }}>
+                    <div style={{ display: 'flex', gap: 5 }}>
                       <select
                         aria-label="Discount type"
                         value={discountType}
@@ -1483,10 +1474,10 @@ function Counter({
                           resetIdempotencyKey();
                         }}
                         className="field-select"
-                        style={{ minHeight: 32, padding: '3px 7px', fontSize: '0.78rem', width: 'auto' }}
+                        style={{ minHeight: 30, padding: '2px 6px', fontSize: '0.76rem', width: 'auto' }}
                       >
                         <option value="flat">₹ Flat</option>
-                        <option value="percent">% Percentage</option>
+                        <option value="percent">% Pct</option>
                       </select>
                       <input
                         id="disc-val"
@@ -1501,7 +1492,7 @@ function Counter({
                           resetIdempotencyKey();
                         }}
                         className="field-input"
-                        style={{ minHeight: 32, width: 82, padding: '3px 7px', fontSize: '0.8rem' }}
+                        style={{ minHeight: 30, width: 76, padding: '2px 6px', fontSize: '0.78rem' }}
                       />
                     </div>
                   </div>
@@ -1513,7 +1504,7 @@ function Counter({
                         gap: 6,
                         alignItems: 'center',
                         justifyContent: 'space-between',
-                        fontSize: '0.78rem',
+                        fontSize: '0.76rem',
                       }}
                     >
                       <label htmlFor="pkg-charge" style={{ fontWeight: 600 }}>
@@ -1523,7 +1514,7 @@ function Counter({
                         disabled={!sample && (scope === 'loading' || scope === 'error')}
                         id="pkg-charge"
                         className="field-select"
-                        style={{ width: 'auto', maxWidth: '70%' }}
+                        style={{ minHeight: 30, padding: '2px 6px', fontSize: '0.76rem', width: 'auto', maxWidth: '70%' }}
                         value={packagingRupees}
                         onChange={(e) => {
                           setPackagingRupees(e.target.value);
@@ -1553,7 +1544,7 @@ function Counter({
                           gap: 6,
                           alignItems: 'center',
                           justifyContent: 'space-between',
-                          fontSize: '0.78rem',
+                          fontSize: '0.76rem',
                         }}
                       >
                         <label htmlFor="redeem-pts" style={{ fontWeight: 600 }}>
@@ -1571,39 +1562,39 @@ function Counter({
                             resetIdempotencyKey();
                           }}
                           className="field-input"
-                          style={{ minHeight: 32, width: 90, padding: '3px 7px', fontSize: '0.8rem' }}
+                          style={{ minHeight: 30, width: 84, padding: '2px 6px', fontSize: '0.78rem' }}
                         />
                       </div>
                     )}
                 </div>
 
                 {/* Payment Summary */}
-                <div style={{ borderTop: '1px solid var(--border)', paddingTop: 6 }}>
-                  <div className="metric-row" style={{ padding: '4px 0' }}>
+                <div style={{ borderTop: '1px solid var(--border)', paddingTop: 4 }}>
+                  <div className="metric-row" style={{ padding: '2px 0', fontSize: '0.8rem' }}>
                     <span>Item Subtotal</span>
                     <span>{formatInr(itemSubtotalPaise)}</span>
                   </div>
                   {discountPaise > 0 && (
-                    <div className="metric-row" style={{ padding: '4px 0', color: 'var(--ok)' }}>
+                    <div className="metric-row" style={{ padding: '2px 0', fontSize: '0.8rem', color: 'var(--ok)' }}>
                       <span>Discount</span>
                       <span>−{formatInr(discountPaise)}</span>
                     </div>
                   )}
                   {packagingChargePaise > 0 && (
-                    <div className="metric-row" style={{ padding: '4px 0' }}>
+                    <div className="metric-row" style={{ padding: '2px 0', fontSize: '0.8rem' }}>
                       <span>Packaging (Takeaway)</span>
                       <span>+{formatInr(packagingChargePaise)}</span>
                     </div>
                   )}
                   {loyaltyDiscountPaise > 0 && (
-                    <div className="metric-row" style={{ padding: '4px 0', color: 'var(--ok)' }}>
+                    <div className="metric-row" style={{ padding: '2px 0', fontSize: '0.8rem', color: 'var(--ok)' }}>
                       <span>Loyalty ({redeemPoints} pts)</span>
                       <span>−{formatInr(loyaltyDiscountPaise)}</span>
                     </div>
                   )}
                   <div
                     className="metric-row bill-total"
-                    style={{ fontSize: '1.12rem', padding: '8px 0 4px' }}
+                    style={{ fontSize: '1.05rem', padding: '4px 0 2px' }}
                   >
                     <strong>Amount Due</strong>
                     <strong style={{ color: 'var(--accent-deep)' }}>{formatInr(payableTotalPaise)}</strong>
@@ -1614,7 +1605,7 @@ function Counter({
                   <button
                     type="button"
                     className={`mode-btn${tender === 'cash' ? ' active' : ''}`}
-                    style={{ flex: 1 }}
+                    style={{ flex: 1, padding: '4px 10px' }}
                     onClick={() => {
                       setTender('cash');
                       resetIdempotencyKey();
@@ -1625,7 +1616,7 @@ function Counter({
                   <button
                     type="button"
                     className={`mode-btn${tender === 'upi' ? ' active' : ''}`}
-                    style={{ flex: 1 }}
+                    style={{ flex: 1, padding: '4px 10px' }}
                     onClick={() => {
                       setTender('upi');
                       resetIdempotencyKey();
@@ -1636,7 +1627,7 @@ function Counter({
                 </fieldset>
 
                 {tender === 'cash' ? (
-                  <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                  <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
                     <input
                       id="cash-received"
                       type="number"
@@ -1650,16 +1641,16 @@ function Counter({
                         resetIdempotencyKey();
                       }}
                       className="field-input"
-                      style={{ minHeight: 38, flex: 1, fontSize: '0.84rem' }}
+                      style={{ minHeight: 34, flex: 1, fontSize: '0.8rem', padding: '4px 8px' }}
                     />
                     <span className="status-pill pill-amber">{formatInr(changePaise)} change</span>
                   </div>
                 ) : (
                   <label
                     style={{
-                      fontSize: '0.82rem',
+                      fontSize: '0.78rem',
                       display: 'flex',
-                      gap: 8,
+                      gap: 6,
                       alignItems: 'center',
                       cursor: 'pointer',
                     }}
@@ -1668,7 +1659,7 @@ function Counter({
                       type="checkbox"
                       checked={upiConfirmed}
                       onChange={(e) => setUpiConfirmed(e.target.checked)}
-                      style={{ accentColor: 'var(--accent)', width: 16, height: 16 }}
+                      style={{ accentColor: 'var(--accent)', width: 15, height: 15 }}
                     />
                     I confirm UPI payment of <strong>{formatInr(payableTotalPaise)}</strong> was received
                   </label>
