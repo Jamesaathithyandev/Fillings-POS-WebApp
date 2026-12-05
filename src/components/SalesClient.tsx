@@ -130,12 +130,8 @@ function Counter({
     if (!dlg) return;
     if (receiptBill && !dlg.open) {
       dlg.showModal();
-      if (printJob) {
-        const frame = requestAnimationFrame(() => window.print());
-        return () => cancelAnimationFrame(frame);
-      }
     } else if (!receiptBill && dlg.open) dlg.close();
-  }, [receiptBill, printJob]);
+  }, [receiptBill]);
 
   useEffect(() => {
     const dlg = refundDialogRef.current;

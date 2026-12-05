@@ -1424,12 +1424,22 @@ dialog.detail-dialog::backdrop {
   @page {
     margin: 2mm;
   }
+  html,
   body {
     background: var(--surface) !important;
+    height: auto !important;
+    min-height: 0 !important;
+    min-block-size: 0 !important;
+    overflow: visible !important;
   }
   .app-shell:has(.receipt-dialog[open]),
   .app-shell:has(.receipt-dialog[open]) :is(.main-column, .page-content) {
     display: block !important;
+    height: auto !important;
+    min-height: 0 !important;
+    min-block-size: 0 !important;
+    block-size: auto !important;
+    overflow: visible !important;
     margin: 0 !important;
     padding: 0 !important;
   }
@@ -1439,11 +1449,14 @@ dialog.detail-dialog::backdrop {
   }
   dialog.receipt-dialog {
     position: static !important;
+    inset: auto !important;
     border: 0 !important;
     box-shadow: none !important;
     max-width: 100% !important;
     width: 100% !important;
+    height: auto !important;
     max-block-size: none !important;
+    overflow: visible !important;
     padding: 0 !important;
     margin: 0 !important;
   }

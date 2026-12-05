@@ -213,9 +213,17 @@
   }
 }
 @media print {
+  .app-shell:has(.counter-layout),
+  .app-shell:has(.counter-layout) .main-column,
+  .app-shell:has(.counter-layout) .page-content {
+    height: auto !important;
+    min-height: 0 !important;
+    overflow: visible !important;
+  }
   .kitchen-ticket + .receipt-sheet {
-    break-before: page;
-    margin-top: 0;
+    margin-top: 10px;
+    padding-top: 10px;
+    border-top: 1px dashed #666;
   }
   .receipt-dialog .kitchen-ticket section {
     break-inside: avoid;
