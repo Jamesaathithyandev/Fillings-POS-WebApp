@@ -1,483 +1,539 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import Link from 'next/link';
-import type { GrowthCampaignRow, GrowthWorkspacePayload } from '@/backend/modules/growth/service';
-import { stages, type Stage } from '@/backend/modules/growth/strategy';
+import type { GrowthWorkspacePayload } from '@/backend/modules/growth/service';
+import {
+  AD_CHANNELS,
+  AD_CHANNEL_LABELS,
+  type AdChannel,
+} from '@/backend/modules/growth/roiConfig';
+import type { CampaignRoiResult, ConfidenceLevel } from '@/backend/modules/growth/roi';
 import AppShell, { formatInr } from './AppShell';
-import GrowthCampaignEditor, { briefs, type Brief } from './GrowthCampaignEditor';
-import { SearchBar, PagedItems } from './WorkspaceUI';
 import './operations.css';
 
-const tabs = ['Overview', 'Campaigns', 'Roadmap', 'Results'] as const;
-type Tab = (typeof tabs)[number];
-const channel = (s: string) =>
-  ({ walk_in: 'Walk-in', swiggy: 'Swiggy', zomato: 'Zomato', other: 'Other' })[s] ?? s;
-const ratio = (n: number | null, d: number | null, scale = 1) =>
-  n === null || d === null || d <= 0 ? null : (n * scale) / d;
-const pct = (v: number | null) => (v === null ? '—' : v.toFixed(1) + '%');
-const number = (v: number | null) => (v === null ? '—' : v.toLocaleString('en-IN'));
-function Metric({ label, value, detail }: { label: string; value: string; detail: string }) {
-  return (
-    <article className="panel ops-metric">
-      <span>{label}</span>
-      <strong>{value}</strong>
-      <small>{detail}</small>
-    </article>
-  );
+function confidencePillClass(c: ConfidenceLevel): string {
+  if (c === 'high') return 'status-pill pill-ok';
+  if (c === 'medium') return 'status-pill pill-amber';
+  return 'status-pill pill-muted';
 }
-export default function GrowthClient({ initialData }: { initialData: GrowthWorkspacePayload }) {
+
+function signalPillClass(signal: CampaignRoiResult['signal']): string {
+  if (signal === 'Likely worked') return 'status-pill pill-ok';
+  if (signal === "Likely didn't") return 'status-pill pill-red';
+  return 'status-pill pill-muted';
+}
+
+function monthBounds(ym: string): { start: string; end: string } {
+  const [y, m] = ym.split('-').map(Number);
+  const lastDay = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  return {
+    start: `${ym}-01`,
+    end: `${ym}-${String(lastDay).padStart(2, '0')}`,
+  };
+}
+
+function currentMonthIst(): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Kolkata',
+    year: 'numeric',
+    month: '2-digit',
+  }).format(new Date());
+}
+
+export default function GrowthClient({
+  initialData,
+}: {
+  initialData: GrowthWorkspacePayload;
+}) {
   const router = useRouter();
-  const [brief, setBrief] = useState<Brief>();
-  const [data, setData] = useState(initialData),
-    [month, setMonth] = useState(initialData.month),
-    [tab, select] = useState<Tab>('Overview');
-  const [query, search] = useState(''),
-    [stage, setStage] = useState('All stages'),
-    [loading, setLoading] = useState(false);
-  const [editor, edit] = useState<GrowthCampaignRow | null | undefined>(undefined);
-  const [error, setError] = useState(''),
-    [message, setMessage] = useState('');
-  const sequence = useRef(0);
-  async function load(next: string, openId?: string) {
-    const request = ++sequence.current;
-    setMonth(next);
-    setLoading(true);
+  const [data, setData] = useState(initialData);
+  const [selectedId, setSelectedId] = useState<string | null>(
+    initialData.campaigns[0]?.id ?? null,
+  );
+
+  // Add campaign form state
+  const initMonth = currentMonthIst();
+  const initBounds = monthBounds(initMonth);
+  const [channel, setChannel] = useState<AdChannel>('meta');
+  const [monthPreset, setMonthPreset] = useState(initMonth);
+  const [startDate, setStartDate] = useState(initBounds.start);
+  const [endDate, setEndDate] = useState(initBounds.end);
+  const [spendRupees, setSpendRupees] = useState('');
+  const [notes, setNotes] = useState('');
+
+  // Gross margin setting
+  const [marginInput, setMarginInput] = useState(String(initialData.settings.grossMarginPct));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [message, setMessage] = useState('');
+
+  async function refreshWorkspace(selectFirst = false) {
+    const res = await fetch('/api/growth', { cache: 'no-store' });
+    if (res.status === 401) {
+      router.replace('/login');
+      return;
+    }
+    if (!res.ok) throw new Error('Could not refresh Ad Performance.');
+    const next = (await res.json()) as GrowthWorkspacePayload;
+    setData(next);
+    if (selectFirst || !next.campaigns.some((c) => c.id === selectedId)) {
+      setSelectedId(next.campaigns[0]?.id ?? null);
+    }
+  }
+
+  function applyMonthPreset(ym: string) {
+    setMonthPreset(ym);
+    if (/^\d{4}-\d{2}$/.test(ym)) {
+      const b = monthBounds(ym);
+      setStartDate(b.start);
+      setEndDate(b.end);
+    }
+  }
+
+  async function handleAddCampaign(e: React.FormEvent) {
+    e.preventDefault();
     setError('');
+    setMessage('');
+
+    const spendNum = Number(spendRupees);
+    if (!startDate || !endDate) {
+      setError('Select both start and end dates.');
+      return;
+    }
+    if (endDate < startDate) {
+      setError('End date must be on or after the start date.');
+      return;
+    }
+    if (!Number.isFinite(spendNum) || spendNum <= 0) {
+      setError('Spend must be greater than ₹0.');
+      return;
+    }
+
+    setBusy(true);
     try {
-      const res = await fetch('/api/growth?month=' + encodeURIComponent(next), { cache: 'no-store' });
+      const res = await fetch('/api/growth', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          channel,
+          startDate,
+          endDate,
+          spendPaise: Math.round(spendNum * 100),
+          notes,
+        }),
+      });
       if (res.status === 401) {
         router.replace('/login');
         return;
       }
-      if (!res.ok) throw Error('Could not load the strategy workspace.');
-      const nextData = (await res.json()) as GrowthWorkspacePayload;
-      if (sequence.current !== request) return;
-      setData(nextData);
-      if (openId) {
-        const found = nextData.campaigns.find((c) => c.id === openId);
-        if (!found) throw Error('Campaign unavailable. Refresh the roadmap.');
-        edit(found);
-      }
-    } catch (e) {
-      if (request === sequence.current)
-        setError(e instanceof Error ? e.message : 'Could not load this month.');
+      const body = (await res.json()) as { error?: string; id?: string };
+      if (!res.ok) throw new Error(body.error || 'Could not save campaign.');
+      setSpendRupees('');
+      setNotes('');
+      setMessage('Campaign added and ROI calculated.');
+      await refreshWorkspace(true);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not save campaign.');
     } finally {
-      if (request === sequence.current) setLoading(false);
+      setBusy(false);
     }
   }
-  const isCurrent = data.month === month;
-  const plans = data.campaigns;
-  const spend = data.actualAdSpendPaise;
-  const expenses = data.expenses ?? [];
-  const spendByCampaign = new Map<string, number>();
-  for (const e of expenses)
-    if (e.campaignId) spendByCampaign.set(e.campaignId, (spendByCampaign.get(e.campaignId) ?? 0) + e.amount);
-  const booked = (id: string) => spendByCampaign.get(id) ?? null;
-  const active = plans.filter((p) => p.strategy.stage === 'Running').length;
-  const unassigned = expenses.filter((e) => !e.campaignId);
-  const verified = plans.filter((c) => c.isVerified && c.manualAttributedSalesPaise !== null);
-  const verifiedSales = verified.length
-    ? verified.reduce((a, c) => a + (c.manualAttributedSalesPaise ?? 0), 0)
-    : null;
-  const sortedChannels = ['walk_in', 'swiggy', 'zomato', 'other']
-    .map((p) => ({
-      label: channel(p),
-      budget: plans.filter((c) => c.platform === p).reduce((a, c) => a + c.plannedBudgetPaise, 0),
-    }))
-    .sort((a, b) => b.budget - a.budget);
-  const share = ratio(spend, data.totalPlannedBudgetPaise, 100);
-  const filtered = plans.filter(
-    (c) =>
-      (stage === 'All stages' || stage === c.strategy.stage) &&
-      [c.campaignName, c.strategy.audience, c.strategy.owner, c.strategy.channel, channel(c.platform)]
-        .join(' ')
-        .toLowerCase()
-        .includes(query.toLowerCase().trim()),
-  );
-  const road = data.roadmap ?? [];
-  const openPlan = (id: string, m: string) => {
+
+  async function handleDeleteCampaign(id: string) {
+    setError('');
     setMessage('');
-    if (m === data.month) edit(plans.find((p) => p.id === id));
-    else void load(m, id);
-  };
+    setBusy(true);
+    try {
+      const res = await fetch(`/api/growth/${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+      });
+      if (res.status === 401) {
+        router.replace('/login');
+        return;
+      }
+      if (!res.ok) throw new Error('Could not delete campaign.');
+      setMessage('Campaign removed.');
+      await refreshWorkspace();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not delete campaign.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleSaveMargin(e: React.FormEvent) {
+    e.preventDefault();
+    setError('');
+    setMessage('');
+    const val = Number(marginInput);
+    if (!Number.isFinite(val) || val <= 0 || val > 100) {
+      setError('Gross margin % must be between 1 and 100.');
+      return;
+    }
+    setBusy(true);
+    try {
+      const res = await fetch('/api/growth/settings', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          grossMarginPct: val,
+          carryoverDays: data.settings.carryoverDays,
+        }),
+      });
+      if (res.status === 401) {
+        router.replace('/login');
+        return;
+      }
+      const body = (await res.json()) as { error?: string };
+      if (!res.ok) throw new Error(body.error || 'Could not save margin.');
+      setMessage('Gross margin updated and ROI recalculated.');
+      await refreshWorkspace();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not save margin.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const selected = data.campaigns.find((c) => c.id === selectedId) ?? data.campaigns[0] ?? null;
+  const maxChartPaise = selected
+    ? Math.max(
+        1,
+        ...selected.dailySeries.flatMap((d) => [d.actualRevenuePaise, d.baselineRevenuePaise]),
+      )
+    : 1;
+
   return (
     <AppShell
       activePath="/growth"
-      title="Growth strategy"
-      subtitle="Plan campaigns, track ad spend and review what brought customers in."
+      title="Ad Performance"
+      subtitle="Add ad spend by platform and compare sales against same-weekday baselines."
       controls={
-        <>
-          <label className="control-group">
-            Budget month
+        <form onSubmit={handleSaveMargin} className="ops-row" style={{ alignItems: 'flex-end' }}>
+          <label className="control-group" style={{ fontSize: '0.78rem' }}>
+            Gross Margin %
             <input
-              type="month"
-              value={month}
-              onChange={(e) => {
-                if (e.target.value) {
-                  setMessage('');
-                  void load(e.target.value);
-                }
-              }}
+              type="number"
+              min={1}
+              max={100}
+              step="0.5"
+              value={marginInput}
+              onChange={(e) => setMarginInput(e.target.value)}
+              style={{ width: 84 }}
             />
           </label>
-          <button
-            className="btn-primary"
-            type="button"
-            disabled={!data.migrationApplied || loading || !isCurrent}
-            onClick={() => {
-              setBrief(undefined);
-              edit(null);
-            }}
-          >
-            + Plan campaign
+          <button type="submit" className="btn-secondary" disabled={busy}>
+            Update
           </button>
-        </>
+        </form>
       }
     >
+      {data.note && (
+        <div className="banner-warn" role="status">
+          {data.note}
+        </div>
+      )}
       {error && (
-        <div className="alert-banner danger" role="alert">
-          {error}{' '}
-          <button type="button" className="link-btn" onClick={() => load(month)}>
-            Retry
-          </button>
+        <div className="banner-error" role="alert">
+          {error}
         </div>
       )}
       {message && (
-        <p role="status" className="alert-banner ok">
+        <div className="banner-ok" role="status">
           {message}
-        </p>
+        </div>
       )}
-      {data.databaseStatus === 'unavailable' && <div className="alert-banner warn">{data.note}</div>}
-      {data.databaseStatus === 'connected' && !data.plannerEnabled && (
-        <p className="alert-banner warn">
-          Apply database migration 013 to enable the roadmap, action plans and expense linking.
-        </p>
-      )}
-      <nav className="ops-tabs" aria-label="Growth views">
-        {tabs.map((t) => (
-          <button type="button" key={t} aria-pressed={tab === t} onClick={() => select(t)}>
-            {t}
-          </button>
+
+      {/* Channel summary cards */}
+      <section className="ops-metrics" aria-label="Channel summaries">
+        {data.channelSummaries.map((ch) => (
+          <article key={ch.channel} className="panel ops-metric">
+            <span>{AD_CHANNEL_LABELS[ch.channel]}</span>
+            <strong>{ch.totalSpendPaise > 0 ? formatInr(ch.totalSpendPaise) : '₹0'}</strong>
+            <small>
+              {ch.campaignCount === 0
+                ? 'No campaigns yet'
+                : `Avg ROI: ${ch.averageRoi !== null ? `${ch.averageRoi.toFixed(2)}×` : '—'} · ${ch.latestRecommendation ?? '—'}`}
+            </small>
+          </article>
         ))}
-      </nav>
-      {loading && <span role="status">Loading {month}…</span>}
-      {isCurrent && (
-        <>
-          {tab === 'Overview' && (
-            <>
-              <div className="ops-overview">
-                <section className="ops-lead">
-                  <span>Monthly ad budget</span>
-                  <strong>{data.migrationApplied ? formatInr(data.totalPlannedBudgetPaise) : '—'}</strong>
-                  <small>
-                    {plans.length} campaigns · {active} running
-                  </small>
-                  <div className="ops-track">
-                    <i style={{ width: Math.min(100, share ?? 0) + '%' }} />
-                  </div>
-                  <small>{share === null ? 'Budget utilisation unavailable' : pct(share) + ' spent'}</small>
-                </section>
-                <section className="panel category-summary">
-                  <h2 className="panel-title">Planned budget by channel</h2>
-                  {sortedChannels.map((c) => (
-                    <div className="ops-bar-row" key={c.label}>
-                      <span>{c.label}</span>
-                      <i>
-                        <b
-                          style={{ width: (ratio(c.budget, data.totalPlannedBudgetPaise, 100) ?? 0) + '%' }}
-                        />
-                      </i>
-                      <strong>{data.migrationApplied ? formatInr(c.budget) : '—'}</strong>
-                    </div>
-                  ))}
-                </section>
-              </div>
-              <section className="ops-metrics" aria-label="Monthly performance">
-                <Metric
-                  label="Booked ad spend"
-                  value={formatInr(spend)}
-                  detail="Active ad expenses in the ledger"
-                />
-                <Metric
-                  label={
-                    data.remainingBudgetPaise !== null && data.remainingBudgetPaise < 0
-                      ? 'Over budget'
-                      : 'Available budget'
-                  }
-                  value={formatInr(
-                    data.remainingBudgetPaise === null ? null : Math.abs(data.remainingBudgetPaise),
-                  )}
-                  detail="Against this month’s plan"
-                />
-                <Metric
-                  label="Verified attributed sales"
-                  value={formatInr(verifiedSales)}
-                  detail={verified.length + ' campaigns with verified sales'}
-                />
-              </section>
-              <section className="panel">
-                <div className="panel-header">
-                  <div>
-                    <h2 className="panel-title">Ad expenses to assign</h2>
-                    <p className="panel-sub">Link each expense to its campaign in the campaign editor.</p>
-                  </div>
-                  <Link className="link-btn" href="/expenses">
-                    Expenses →
-                  </Link>
-                </div>
-                {data.actualAdSpendPaise === null || !data.plannerEnabled ? (
-                  <div className="empty-box">Ad expense breakdown unavailable.</div>
-                ) : unassigned.length ? (
-                  <section className="table-wrapper" tabIndex={0} aria-label="Unassigned ad expenses">
-                    <table className="data-table">
-                      <thead>
-                        <tr>
-                          <th>Date</th>
-                          <th>Vendor or description</th>
-                          <th className="num">Amount</th>
-                        </tr>
-                      </thead>
-                      <PagedItems table columns={3}>
-                        {unassigned.map((e) => (
-                          <tr key={e.id}>
-                            <td>{e.date}</td>
-                            <td>{e.vendor}</td>
-                            <td className="num">{formatInr(e.amount)}</td>
-                          </tr>
-                        ))}
-                      </PagedItems>
-                    </table>
-                  </section>
-                ) : (
-                  <div className="empty-box">
-                    {expenses.length
-                      ? 'All ad expenses have a campaign.'
-                      : 'No ad expenses booked for this month.'}
-                  </div>
-                )}
-              </section>
-            </>
-          )}
-          {(tab === 'Campaigns' || (tab === 'Overview' && !plans.length)) && (
-            <section className="panel">
-              <h2 className="panel-title">Start with a cafe plan</h2>
-              <p className="panel-sub">Set a budget month and targets. Use ₹0 for a plan without paid ads.</p>
-              <div className="campaign-list">
-                {briefs.map((b) => (
-                  <article className="campaign-card" key={b.name}>
-                    <small>{b.channel}</small>
-                    <h3>{b.name}</h3>
-                    <p>{b.objective}</p>
-                    <button
-                      type="button"
-                      className="link-btn"
-                      disabled={loading}
-                      onClick={() => {
-                        setBrief(b);
-                        edit(null);
+      </section>
+
+      {/* Add campaign form */}
+      <section className="panel">
+        <div className="panel-header">
+          <div>
+            <h2 className="panel-title">Add Ad Spend / Campaign</h2>
+            <p className="panel-sub">
+              Pick a full month or custom dates (e.g. Fri–Sun). Carryover window: +
+              {data.settings.carryoverDays} days.
+            </p>
+          </div>
+        </div>
+        <form onSubmit={handleAddCampaign} className="form-grid">
+          <div className="field-group">
+            <label htmlFor="ad-channel" className="field-label">
+              Channel
+            </label>
+            <select
+              id="ad-channel"
+              className="field-select"
+              value={channel}
+              onChange={(e) => setChannel(e.target.value as AdChannel)}
+            >
+              {AD_CHANNELS.map((c) => (
+                <option key={c} value={c}>
+                  {AD_CHANNEL_LABELS[c]}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="field-group">
+            <label htmlFor="ad-month" className="field-label">
+              Month Preset
+            </label>
+            <input
+              id="ad-month"
+              type="month"
+              className="field-input"
+              value={monthPreset}
+              onChange={(e) => applyMonthPreset(e.target.value)}
+            />
+          </div>
+
+          <div className="field-group">
+            <label htmlFor="ad-start" className="field-label">
+              Start Date
+            </label>
+            <input
+              id="ad-start"
+              type="date"
+              className="field-input"
+              value={startDate}
+              onChange={(e) => setStartDate(e.target.value)}
+              required
+            />
+          </div>
+
+          <div className="field-group">
+            <label htmlFor="ad-end" className="field-label">
+              End Date
+            </label>
+            <input
+              id="ad-end"
+              type="date"
+              className="field-input"
+              value={endDate}
+              onChange={(e) => setEndDate(e.target.value)}
+              required
+            />
+          </div>
+
+          <div className="field-group">
+            <label htmlFor="ad-spend" className="field-label">
+              Spend (₹)
+            </label>
+            <input
+              id="ad-spend"
+              type="number"
+              min="1"
+              step="1"
+              placeholder="e.g. 3000"
+              className="field-input"
+              value={spendRupees}
+              onChange={(e) => setSpendRupees(e.target.value)}
+              required
+            />
+          </div>
+
+          <div className="field-group">
+            <label htmlFor="ad-notes" className="field-label">
+              Notes (optional)
+            </label>
+            <input
+              id="ad-notes"
+              type="text"
+              placeholder="e.g. Weekend reel boost"
+              className="field-input"
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+            />
+          </div>
+
+          <div className="field-group" style={{ justifyContent: 'flex-end' }}>
+            <button type="submit" className="btn-primary" disabled={busy || !data.migrationApplied}>
+              {busy ? 'Saving…' : 'Add Campaign'}
+            </button>
+          </div>
+        </form>
+      </section>
+
+      {/* Campaigns table */}
+      <section className="panel">
+        <div className="panel-header">
+          <div>
+            <h2 className="panel-title">Campaigns</h2>
+            <p className="panel-sub">Click a campaign to inspect daily actual vs. baseline sales</p>
+          </div>
+        </div>
+
+        {data.campaigns.length === 0 ? (
+          <div className="empty-box">
+            No ad campaigns recorded yet. Add your first campaign above to see incremental lift and
+            ROI.
+          </div>
+        ) : (
+          <div className="table-wrap">
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>Channel</th>
+                  <th>Dates (+{data.settings.carryoverDays}d)</th>
+                  <th>Spend</th>
+                  <th>Incremental Rev</th>
+                  <th>ROI / ₹ per ₹1</th>
+                  <th>New Cust.</th>
+                  <th>Confidence</th>
+                  <th>Recommendation</th>
+                  <th />
+                </tr>
+              </thead>
+              <tbody>
+                {data.campaigns.map((c) => {
+                  const isSel = selected?.id === c.id;
+                  return (
+                    <tr
+                      key={c.id}
+                      onClick={() => setSelectedId(c.id)}
+                      style={{
+                        cursor: 'pointer',
+                        background: isSel ? 'var(--accent-soft)' : undefined,
                       }}
                     >
-                      {data.plannerEnabled ? 'Use plan →' : 'Preview plan →'}
-                    </button>
-                  </article>
-                ))}
-              </div>
-            </section>
-          )}
-          {tab === 'Campaigns' && (
-            <section className="panel">
-              <div className="panel-header">
-                <div>
-                  <h2 className="panel-title">Campaign planner</h2>
-                  <p className="panel-sub">
-                    {month} · {plans.length} campaigns
-                  </p>
-                </div>
-                <label className="field-label">
-                  Stage
-                  <select className="field-select" value={stage} onChange={(e) => setStage(e.target.value)}>
-                    {['All stages', ...stages].map((s) => (
-                      <option key={s}>{s}</option>
-                    ))}
-                  </select>
-                </label>
-              </div>
-              <SearchBar label="Search campaigns, audiences or owners" value={query} onChange={search} />
-              <div className="campaign-list">
-                {filtered.map((c) => (
-                  <article className="campaign-card" key={c.id}>
-                    <div className="ops-actions">
-                      <span className="status-pill pill-accent">{c.strategy.stage}</span>
-                      <span>{channel(c.platform)}</span>
-                    </div>
-                    <h3>{c.campaignName}</h3>
-                    <p>
-                      {c.strategy.objective || c.strategy.offer || 'Set an objective in the campaign brief.'}
-                    </p>
-                    <div className="metric-row">
-                      <span>Budget</span>
-                      <strong>{formatInr(c.plannedBudgetPaise)}</strong>
-                    </div>
-                    <div className="metric-row">
-                      <span>Linked spend</span>
-                      <strong>{formatInr(booked(c.id))}</strong>
-                    </div>
-                    <small>
-                      {[c.strategy.owner, c.strategy.start].filter(Boolean).join(' · ') ||
-                        'Owner and launch date pending'}
-                    </small>
-                    <button type="button" className="link-btn" onClick={() => edit(c)}>
-                      Open campaign →
-                    </button>
-                  </article>
-                ))}
-              </div>
-              {!filtered.length && (
-                <div className="empty-box">
-                  {plans.length ? 'No matching campaigns.' : 'No campaigns planned for this month.'}
-                </div>
-              )}
-            </section>
-          )}
-          {tab === 'Roadmap' && (
-            <section className="panel">
-              <div className="panel-header">
-                <div>
-                  <h2 className="panel-title">Campaign roadmap</h2>
-                  <p className="panel-sub">
-                    From {month} onward, including earlier campaigns still scheduled, running or in review.
-                  </p>
-                </div>
-              </div>
-              <div className="roadmap-board">
-                {stages.map((s: Stage) => (
-                  <section key={s} className="roadmap-lane">
-                    <h3>
-                      {s}
-                      <small>{road.filter((r) => r.strategy.stage === s).length}</small>
-                    </h3>
-                    {road
-                      .filter((r) => r.strategy.stage === s)
-                      .map((r) => {
-                        const todo = r.strategy.tasks
-                          .filter((t) => !t.done)
-                          .sort((a, b) => (a.due || '9999').localeCompare(b.due || '9999'))[0];
-                        return (
-                          <button type="button" key={r.id} onClick={() => openPlan(r.id, r.month)}>
-                            <small>{r.strategy.start || r.month}</small>
-                            <strong>{r.name}</strong>
-                            {r.strategy.owner && <small>{r.strategy.owner}</small>}
-                            {todo && (
-                              <span>
-                                {todo.label}
-                                {todo.due ? ' · ' + todo.due : ''}
-                              </span>
-                            )}
-                            {r.strategy.tasks.length > 0 && (
-                              <small>
-                                {r.strategy.tasks.filter((t) => t.done).length}/{r.strategy.tasks.length}{' '}
-                                actions done
-                              </small>
-                            )}
-                          </button>
-                        );
-                      })}
-                  </section>
-                ))}
-              </div>
-            </section>
-          )}
-          {tab === 'Results' && (
-            <section className="panel">
-              <div className="panel-header">
-                <div>
-                  <h2 className="panel-title">Campaign results</h2>
-                  <p className="panel-sub">
-                    Return on ad spend uses attributed sales divided by linked ad expenses. Empty results
-                    appear as a dash.
-                  </p>
-                </div>
-              </div>
-              {!plans.length ? (
-                <div className="empty-box">Create a campaign to track results.</div>
-              ) : (
-                plans.map((c) => {
-                  const s = c.strategy,
-                    cost = booked(c.id),
-                    roas = ratio(c.manualAttributedSalesPaise, cost),
-                    cpa = ratio(cost, c.manualAttributedOrders);
-                  return (
-                    <article key={c.id} className="result-card">
-                      <div className="panel-header">
-                        <div>
-                          <h3>{c.campaignName}</h3>
-                          <small>
-                            {channel(c.platform)} · {c.isVerified ? 'Verified' : 'Owner reported'} ·{' '}
-                            {c.attributionSource}
-                          </small>
+                      <td>
+                        <strong>{AD_CHANNEL_LABELS[c.channel]}</strong>
+                        {c.notes && <div className="field-hint">{c.notes}</div>}
+                      </td>
+                      <td>
+                        {c.startDate} → {c.endDate}
+                        <div className="field-hint">Window thru {c.windowEndDate}</div>
+                      </td>
+                      <td>{formatInr(c.spendPaise)}</td>
+                      <td>
+                        <strong>
+                          {c.incrementalRevenuePaise >= 0 ? '+' : '−'}
+                          {formatInr(Math.abs(c.incrementalRevenuePaise))}
+                        </strong>
+                        <div className="field-hint">
+                          {c.orderLift >= 0 ? '+' : ''}
+                          {c.orderLift} orders
                         </div>
-                        <button type="button" className="link-btn" onClick={() => edit(c)}>
-                          Update results
-                        </button>
-                      </div>
-                      <div className="result-values">
-                        {[
-                          ['Impressions', number(s.impressions)],
-                          ['Clicks', number(s.clicks)],
-                          ['Click-through rate', pct(ratio(s.clicks, s.impressions, 100))],
-                          ['Orders', number(c.manualAttributedOrders)],
-                          ['Attributed sales', formatInr(c.manualAttributedSalesPaise)],
-                          ['Linked spend', formatInr(cost)],
-                          ['Click-to-order rate', pct(ratio(c.manualAttributedOrders, s.clicks, 100))],
-                          ['Order goal reached', pct(ratio(c.manualAttributedOrders, s.targetOrders, 100))],
-                          ['ROAS', roas === null ? '—' : roas.toFixed(2) + '×'],
-                          ['Cost per order', formatInr(cpa === null ? null : Math.round(cpa))],
-                          ['Order target', s.targetOrders === null ? '—' : number(s.targetOrders)],
-                          ['Sales target', formatInr(s.targetSalesPaise)],
-                        ].map(([label, value]) => (
-                          <div key={label}>
-                            <small>{label}</small>
-                            <strong>{value}</strong>
+                      </td>
+                      <td>
+                        <strong>{c.roi !== null ? `${c.roi.toFixed(2)}×` : '—'}</strong>
+                        <div className="field-hint">
+                          {c.revenuePerRupee !== null ? `₹${c.revenuePerRupee.toFixed(2)} / ₹1` : '—'}
+                        </div>
+                      </td>
+                      <td>{c.newCustomersCount !== null ? c.newCustomersCount : '—'}</td>
+                      <td>
+                        <span className={confidencePillClass(c.confidence)}>{c.confidence}</span>
+                        {c.overlapNote && (
+                          <div className="field-hint" style={{ color: 'var(--red)' }}>
+                            {c.overlapNote}
                           </div>
-                        ))}
-                      </div>
-                      {s.learning && (
-                        <p>
-                          <b>Learning</b> · {s.learning}
-                        </p>
-                      )}
-                      {s.decision && (
-                        <p>
-                          <b>Next decision</b> · {s.decision}
-                        </p>
-                      )}
-                    </article>
+                        )}
+                      </td>
+                      <td>
+                        <span className={signalPillClass(c.signal)}>{c.signal}</span>
+                        <div className="field-hint">{c.recommendation}</div>
+                      </td>
+                      <td onClick={(e) => e.stopPropagation()}>
+                        <button
+                          type="button"
+                          className="link-btn"
+                          onClick={() => handleDeleteCampaign(c.id)}
+                          disabled={busy}
+                        >
+                          Delete
+                        </button>
+                      </td>
+                    </tr>
                   );
-                })
-              )}
-            </section>
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      {/* Campaign detail chart */}
+      {selected && (
+        <section className="panel">
+          <div className="panel-header">
+            <div>
+              <h2 className="panel-title">
+                Daily Actual vs. Baseline · {AD_CHANNEL_LABELS[selected.channel]} ({selected.startDate}{' '}
+                → {selected.windowEndDate})
+              </h2>
+              <p className="panel-sub">
+                Actual: {formatInr(selected.actualRevenuePaise)} ({selected.actualOrders} orders) vs.
+                Baseline: {formatInr(selected.baselineRevenuePaise)} ({selected.baselineOrders} orders)
+              </p>
+            </div>
+            <span className={signalPillClass(selected.signal)}>{selected.signal}</span>
+          </div>
+
+          {selected.confidenceReasons.length > 0 && (
+            <div className="field-hint" style={{ marginBottom: 12 }}>
+              Notes: {selected.confidenceReasons.join(' · ')}
+            </div>
           )}
-        </>
+
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            {selected.dailySeries.map((day) => {
+              const actualPct = Math.round((day.actualRevenuePaise / maxChartPaise) * 100);
+              const basePct = Math.round((day.baselineRevenuePaise / maxChartPaise) * 100);
+              return (
+                <div key={day.date} style={{ display: 'grid', gridTemplateColumns: '96px 1fr 130px', gap: 10, alignItems: 'center', fontSize: '0.8rem' }}>
+                  <strong>{day.date}</strong>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                    <div style={{ height: 8, background: 'var(--surface-muted)', borderRadius: 99, overflow: 'hidden' }}>
+                      <div style={{ width: `${actualPct}%`, height: '100%', background: 'var(--accent)' }} title={`Actual: ${formatInr(day.actualRevenuePaise)}`} />
+                    </div>
+                    <div style={{ height: 6, background: 'var(--surface-muted)', borderRadius: 99, overflow: 'hidden' }}>
+                      <div style={{ width: `${basePct}%`, height: '100%', background: 'var(--ink-muted)' }} title={`Baseline: ${formatInr(day.baselineRevenuePaise)}`} />
+                    </div>
+                  </div>
+                  <div style={{ textAlign: 'right' }}>
+                    <strong>{formatInr(day.actualRevenuePaise)}</strong>
+                    <div className="field-hint">base {formatInr(day.baselineRevenuePaise)}</div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
       )}
-      {editor !== undefined && (
-        <GrowthCampaignEditor
-          brief={editor ? undefined : brief}
-          key={editor?.id ?? 'new'}
-          data={data}
-          campaign={editor}
-          onClose={() => edit(undefined)}
-          onSaved={(m) => {
-            edit(undefined);
-            select('Campaigns');
-            search('');
-            setStage('All stages');
-            setMessage('Campaign saved.');
-            void load(m);
-          }}
-        />
-      )}
+
+      {/* How this is calculated */}
+      <section className="panel">
+        <h2 className="panel-title" style={{ marginBottom: 6 }}>
+          How this is calculated
+        </h2>
+        <p className="field-hint" style={{ margin: 0, lineHeight: 1.55 }}>
+          Each campaign compares sales during its run plus a {data.settings.carryoverDays}-day
+          carryover window against the average of the <strong>same weekdays</strong> over the
+          previous 4 weeks (excluding days inside other campaigns). Incremental gross profit uses your{' '}
+          {data.settings.grossMarginPct}% gross margin setting, and ROI = incremental gross profit ÷
+          ad spend. Meta and Google campaigns track counter/walk-in bills and first-time customers;
+          Swiggy and Zomato campaigns use your Delivery Reports data.{' '}
+          <strong>Estimate only, not proof:</strong> weather, holidays, and organic word-of-mouth
+          also move daily sales, so budget changes are capped at ±20% per step.
+        </p>
+      </section>
     </AppShell>
   );
 }

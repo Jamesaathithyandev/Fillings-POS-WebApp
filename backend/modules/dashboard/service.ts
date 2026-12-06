@@ -754,7 +754,7 @@ export async function getDashboardData(
     hasExpenses || hasSales || hasDelivery
       ? getReportsData(pool, { fromDate: monthStart, toDate: businessDate, channel: 'all' })
       : Promise.resolve(null),
-    hasGrowth ? getGrowthWorkspace(pool, businessDate.slice(0, 7)) : Promise.resolve(null),
+    hasGrowth ? getGrowthWorkspace(pool) : Promise.resolve(null),
   ]);
 
   const monthlyPerformanceData: DashboardPayload['monthlyPerformance'] =
@@ -784,23 +784,23 @@ export async function getDashboardData(
           'Requires confirmed sales, delivery reports, or posted expenses (expenses/) and recipe costs (inventory/).',
         );
 
+  const totalAdSpendPaise =
+    growthLive?.campaigns.reduce((sum, c) => sum + c.spendPaise, 0) ?? 0;
+
   const growthData: DashboardPayload['growth'] =
     growthLive && growthLive.migrationApplied && growthLive.campaigns.length > 0
       ? {
           status: 'available',
-          note: growthLive.note || 'Ad spend comes from Expenses (category: ad_spend).',
-          totalBudgetPaise: growthLive.totalPlannedBudgetPaise,
-          totalSpendPaise: growthLive.actualAdSpendPaise,
+          note: growthLive.note || 'Estimated from same-weekday baselines.',
+          totalBudgetPaise: totalAdSpendPaise,
+          totalSpendPaise: totalAdSpendPaise,
           platforms: growthLive.campaigns.map((c) => ({
-            platform: `${c.platform}: ${c.campaignName}`,
-            budgetPaise: c.plannedBudgetPaise,
-            spendPaise: 0,
-            attributedOrders: c.manualAttributedOrders ?? 0,
-            attributionSource: c.isVerified
-              ? c.attributionSource
-              : `${c.attributionSource || 'Manual'} (Unverified)`,
-            breakEvenStatus:
-              c.manualAttributedOrders === null ? 'Attribution unavailable' : 'Manual entry',
+            platform: `${c.channel.toUpperCase()}: ${c.startDate} → ${c.endDate}`,
+            budgetPaise: c.spendPaise,
+            spendPaise: c.spendPaise,
+            attributedOrders: Math.max(0, Math.round(c.orderLift)),
+            attributionSource: `${c.confidence} confidence · ${c.signal}`,
+            breakEvenStatus: c.recommendation,
           })),
         }
       : {

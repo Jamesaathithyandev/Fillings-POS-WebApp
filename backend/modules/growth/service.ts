@@ -1,291 +1,319 @@
-import { blankStrategy, checkedStrategy, validMonth, type Strategy } from './strategy';
 import { randomUUID } from 'node:crypto';
 import type { Pool } from 'pg';
 import { checkDatabaseHealth, tableExists } from '../../database';
+import {
+  addDaysIst,
+  evaluateCampaignsRoi,
+  listDatesIst,
+  todayIstDate,
+  type AdCampaignInput,
+  type CampaignRoiResult,
+  type ChannelSummaryResult,
+  type DailyMetricPoint,
+} from './roi';
+import {
+  AD_CHANNELS,
+  CARRYOVER_DAYS,
+  DEFAULT_GROSS_MARGIN_PCT,
+  type AdChannel,
+} from './roiConfig';
 
-export type GrowthPlatform = 'swiggy' | 'zomato' | 'walk_in' | 'other';
-
-export interface GrowthCampaignRow {
-  strategy: Strategy;
-  version: string;
-  id: string;
-  month: string;
-  platform: GrowthPlatform;
-  campaignName: string;
-  plannedBudgetPaise: number;
-  manualAttributedOrders: number | null;
-  manualAttributedSalesPaise: number | null;
-  attributionSource: string;
-  isVerified: boolean;
-  notes: string;
+export interface AdRoiSettings {
+  grossMarginPct: number;
+  carryoverDays: number;
 }
 
 export interface GrowthWorkspacePayload {
   databaseStatus: 'connected' | 'unavailable';
   migrationApplied: boolean;
-  month: string;
-  totalPlannedBudgetPaise: number;
-  actualAdSpendPaise: number | null;
-  remainingBudgetPaise: number | null;
-  campaigns: GrowthCampaignRow[];
-  plannerEnabled?: boolean;
-  expenses?: { id: string; date: string; vendor: string; amount: number; campaignId: string | null }[];
-  roadmap?: { id: string; month: string; name: string; strategy: Strategy }[];
+  settings: AdRoiSettings;
+  campaigns: CampaignRoiResult[];
+  channelSummaries: ChannelSummaryResult[];
   note?: string;
 }
 
-export async function getGrowthWorkspace(
-  pool: Pool | null,
-  requestedMonth?: string,
-): Promise<GrowthWorkspacePayload> {
-  const todayIst = new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'Asia/Kolkata',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).format(new Date());
-  const month =
-    requestedMonth && /^\d{4}-\d{2}$/.test(requestedMonth) ? requestedMonth : todayIst.slice(0, 7);
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+function isValidDateStr(v: unknown): v is string {
+  if (typeof v !== 'string' || !DATE_RE.test(v)) return false;
+  const [y, m, d] = v.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return (
+    dt.getUTCFullYear() === y &&
+    dt.getUTCMonth() === m - 1 &&
+    dt.getUTCDate() === d
+  );
+}
+
+export async function getGrowthWorkspace(pool: Pool | null): Promise<GrowthWorkspacePayload> {
+  const defaultSettings: AdRoiSettings = {
+    grossMarginPct: DEFAULT_GROSS_MARGIN_PCT,
+    carryoverDays: CARRYOVER_DAYS,
+  };
 
   const health = await checkDatabaseHealth(pool);
   if (!health.connected || !pool) {
+    const empty = evaluateCampaignsRoi({ campaigns: [], metricsByChannel: {} });
     return {
       databaseStatus: 'unavailable',
       migrationApplied: false,
-      month,
-      totalPlannedBudgetPaise: 0,
-      actualAdSpendPaise: null,
-      remainingBudgetPaise: null,
-      campaigns: [],
+      settings: defaultSettings,
+      campaigns: empty.results,
+      channelSummaries: empty.channelSummaries,
       note: health.reason || 'Postgres database is unavailable.',
     };
   }
 
-  if (!(await tableExists(pool, 'growth_campaigns'))) {
+  if (!(await tableExists(pool, 'ad_campaigns'))) {
+    const empty = evaluateCampaignsRoi({ campaigns: [], metricsByChannel: {} });
     return {
       databaseStatus: 'connected',
       migrationApplied: false,
-      month,
-      totalPlannedBudgetPaise: 0,
-      actualAdSpendPaise: null,
-      remainingBudgetPaise: null,
-      campaigns: [],
-      note: 'Growth table is not migrated yet. Run npm run migrate with DIRECT_URL.',
+      settings: defaultSettings,
+      campaigns: empty.results,
+      channelSummaries: empty.channelSummaries,
+      note: 'Ad ROI tables are not migrated yet. Run npm run migrate with DIRECT_URL.',
     };
   }
 
-  const hasExpenses = await tableExists(pool, 'expenses');
-  const plannerEnabled = await tableExists(pool, 'growth_expense_links');
-  const [campRes, adSpendRes] = await Promise.all([
+  const hasSettings = await tableExists(pool, 'ad_roi_settings');
+  const [campRes, settingsRes] = await Promise.all([
     pool.query<{
-      strategy?: Strategy;
-      version: string;
       id: string;
-      month: string;
-      platform: GrowthPlatform;
-      campaign_name: string;
-      planned_budget_paise: string;
-      manual_attributed_orders: number | null;
-      manual_attributed_sales_paise: string | null;
-      attribution_source: string;
-      is_verified: boolean;
+      channel: AdChannel;
+      start_date: string;
+      end_date: string;
+      spend_paise: string;
       notes: string;
+      created_at: string;
     }>(
-      `SELECT id, month, platform, campaign_name, planned_budget_paise, updated_at::text AS version, ${plannerEnabled ? 'strategy,' : ''}
-              manual_attributed_orders, manual_attributed_sales_paise,
-              attribution_source, is_verified, notes
-       FROM growth_campaigns WHERE month = $1 ORDER BY created_at DESC`,
-      [month],
+      `SELECT id, channel, start_date::text AS start_date, end_date::text AS end_date,
+              spend_paise::text AS spend_paise, notes, created_at::text AS created_at
+       FROM ad_campaigns
+       ORDER BY start_date DESC, created_at DESC`,
     ),
-    hasExpenses
-      ? pool.query<{ ad_paise: string }>(
-          `SELECT COALESCE(SUM(amount_paise), 0)::bigint AS ad_paise
-           FROM expenses
-           WHERE to_char(business_date, 'YYYY-MM') = $1
-             AND category = 'ad_spend'
-             AND is_voided = FALSE`,
-          [month],
+    hasSettings
+      ? pool.query<{ gross_margin_pct: string; carryover_days: number }>(
+          `SELECT gross_margin_pct::text AS gross_margin_pct, carryover_days
+           FROM ad_roi_settings WHERE id = 1`,
         )
       : Promise.resolve(null),
   ]);
 
-  const campaigns: GrowthCampaignRow[] = campRes.rows.map((r) => ({
-    strategy: { ...blankStrategy(), ...r.strategy },
-    version: r.version,
+  const settings: AdRoiSettings = settingsRes?.rows[0]
+    ? {
+        grossMarginPct: Number(settingsRes.rows[0].gross_margin_pct),
+        carryoverDays: Number(settingsRes.rows[0].carryover_days),
+      }
+    : defaultSettings;
+
+  const campaigns: AdCampaignInput[] = campRes.rows.map((r) => ({
     id: r.id,
-    month: r.month,
-    platform: r.platform,
-    campaignName: r.campaign_name,
-    plannedBudgetPaise: Number(r.planned_budget_paise),
-    manualAttributedOrders: r.manual_attributed_orders,
-    manualAttributedSalesPaise:
-      r.manual_attributed_sales_paise !== null ? Number(r.manual_attributed_sales_paise) : null,
-    attributionSource: r.attribution_source,
-    isVerified: r.is_verified,
+    channel: r.channel,
+    startDate: r.start_date,
+    endDate: r.end_date,
+    spendPaise: Number(r.spend_paise),
     notes: r.notes,
+    createdAt: r.created_at,
   }));
 
-  const totalPlannedBudgetPaise = campaigns.reduce((sum, c) => sum + c.plannedBudgetPaise, 0);
-  const actualAdSpendPaise = adSpendRes ? Number(adSpendRes.rows[0]?.ad_paise ?? 0) : null;
-  const remainingBudgetPaise =
-    actualAdSpendPaise !== null ? totalPlannedBudgetPaise - actualAdSpendPaise : null;
+  if (campaigns.length === 0) {
+    const empty = evaluateCampaignsRoi({
+      campaigns: [],
+      metricsByChannel: {},
+      grossMarginPct: settings.grossMarginPct,
+      carryoverDays: settings.carryoverDays,
+    });
+    return {
+      databaseStatus: 'connected',
+      migrationApplied: true,
+      settings,
+      campaigns: empty.results,
+      channelSummaries: empty.channelSummaries,
+    };
+  }
 
-  const [spendRows, roadmapRows] = await Promise.all([
-    plannerEnabled && hasExpenses
-      ? pool.query<NonNullable<GrowthWorkspacePayload['expenses']>[number]>(
-          `SELECT e.id,to_char(e.business_date,'YYYY-MM-DD') AS date,
-        COALESCE(NULLIF(e.vendor,''),NULLIF(e.notes,''),'Ad expense') AS vendor,e.amount_paise::float8 AS amount,l.campaign_id AS "campaignId"
-        FROM expenses e LEFT JOIN growth_expense_links l ON l.expense_id=e.id
-        WHERE to_char(e.business_date,'YYYY-MM')=$1 AND NOT e.is_voided AND e.category='ad_spend'
-        ORDER BY e.business_date DESC,e.id`,
-          [month],
-        )
-      : null,
-    plannerEnabled
-      ? pool.query<NonNullable<GrowthWorkspacePayload['roadmap']>[number]>(
-          `SELECT id,month,campaign_name AS name,strategy FROM growth_campaigns
-       WHERE month >= $1 OR COALESCE(strategy->>'stage','Idea') IN ('Scheduled','Running','Review')
-       ORDER BY month, NULLIF(strategy->>'start','') NULLS LAST, campaign_name`,
-          [month],
-        )
-      : null,
+  // Compute full date span needed for baselines (28 days before earliest start) + carryover
+  let minStart = campaigns[0].startDate;
+  let maxEnd = campaigns[0].endDate;
+  for (const c of campaigns) {
+    if (c.startDate < minStart) minStart = c.startDate;
+    if (c.endDate > maxEnd) maxEnd = c.endDate;
+  }
+  const queryStart = addDaysIst(minStart, -28);
+  const queryEnd = addDaysIst(maxEnd, settings.carryoverDays);
+  const today = todayIstDate();
+
+  const [hasSales, hasCustomers, hasDelivery] = await Promise.all([
+    tableExists(pool, 'sales_bills'),
+    tableExists(pool, 'customers'),
+    tableExists(pool, 'delivery_daily_reports'),
   ]);
+
+  const walkInMap = new Map<string, { revenuePaise: number; orders: number; newCustomers: number | null }>();
+  if (hasSales) {
+    const [salesRes, newCustRes] = await Promise.all([
+      pool.query<{ date: string; revenue_paise: string; orders: number }>(
+        `SELECT business_date::text AS date,
+                COALESCE(SUM(total_paise), 0)::text AS revenue_paise,
+                COUNT(*)::int AS orders
+         FROM sales_bills
+         WHERE status = 'paid'
+           AND business_date BETWEEN $1::date AND $2::date
+         GROUP BY business_date`,
+        [queryStart, queryEnd],
+      ),
+      hasCustomers
+        ? pool.query<{ date: string; new_customers: number }>(
+            `WITH first_visits AS (
+               SELECT customer_id, MIN(business_date) AS first_date
+               FROM sales_bills
+               WHERE status = 'paid' AND customer_id IS NOT NULL
+               GROUP BY customer_id
+             )
+             SELECT first_date::text AS date, COUNT(*)::int AS new_customers
+             FROM first_visits
+             WHERE first_date BETWEEN $1::date AND $2::date
+             GROUP BY first_date`,
+            [queryStart, queryEnd],
+          )
+        : Promise.resolve(null),
+    ]);
+
+    const newCustMap = new Map<string, number>();
+    for (const r of newCustRes?.rows ?? []) {
+      newCustMap.set(r.date, r.new_customers);
+    }
+
+    for (const r of salesRes.rows) {
+      walkInMap.set(r.date, {
+        revenuePaise: Number(r.revenue_paise),
+        orders: Number(r.orders),
+        newCustomers: hasCustomers ? (newCustMap.get(r.date) ?? 0) : null,
+      });
+    }
+  }
+
+  // Zero-fill past walk-in dates so zero-order days are included in baselines and windows
+  const walkInFillEnd = queryEnd <= today ? queryEnd : today;
+  const walkInPoints: DailyMetricPoint[] = listDatesIst(queryStart, walkInFillEnd).map((date) => {
+    const found = walkInMap.get(date);
+    return {
+      date,
+      revenuePaise: found?.revenuePaise ?? 0,
+      orders: found?.orders ?? 0,
+      newCustomers: hasCustomers ? (found?.newCustomers ?? 0) : null,
+    };
+  });
+
+  const swiggyPoints: DailyMetricPoint[] = [];
+  const zomatoPoints: DailyMetricPoint[] = [];
+  if (hasDelivery) {
+    const delivRes = await pool.query<{
+      date: string;
+      platform: 'swiggy' | 'zomato';
+      status: 'recorded' | 'confirmed_zero' | 'closed';
+      reported_sales_paise: string | null;
+      order_count: number | null;
+    }>(
+      `SELECT business_date::text AS date, platform, status,
+              reported_sales_paise::text AS reported_sales_paise, order_count
+       FROM delivery_daily_reports
+       WHERE business_date BETWEEN $1::date AND $2::date
+         AND status IN ('recorded', 'confirmed_zero')`,
+      [queryStart, queryEnd],
+    );
+    for (const r of delivRes.rows) {
+      const pt: DailyMetricPoint = {
+        date: r.date,
+        revenuePaise: r.status === 'confirmed_zero' ? 0 : Number(r.reported_sales_paise ?? 0),
+        orders: r.status === 'confirmed_zero' ? 0 : Number(r.order_count ?? 0),
+        newCustomers: null,
+      };
+      if (r.platform === 'swiggy') swiggyPoints.push(pt);
+      else zomatoPoints.push(pt);
+    }
+  }
+
+  const { results, channelSummaries } = evaluateCampaignsRoi({
+    campaigns,
+    metricsByChannel: {
+      meta: walkInPoints,
+      google: walkInPoints,
+      swiggy: swiggyPoints,
+      zomato: zomatoPoints,
+    },
+    grossMarginPct: settings.grossMarginPct,
+    carryoverDays: settings.carryoverDays,
+  });
 
   return {
     databaseStatus: 'connected',
     migrationApplied: true,
-    month,
-    totalPlannedBudgetPaise,
-    actualAdSpendPaise,
-    remainingBudgetPaise,
-    campaigns,
-    plannerEnabled,
-    expenses: spendRows?.rows ?? [],
-    roadmap: roadmapRows?.rows.map((r) => ({ ...r, strategy: { ...blankStrategy(), ...r.strategy } })) ?? [],
-    note:
-      actualAdSpendPaise === null
-        ? 'Actual ad spend unavailable until Expenses (007_expenses.sql) is applied.'
-        : 'Actual ad spend is sourced directly from Expenses (category: ad_spend).',
+    settings,
+    campaigns: results,
+    channelSummaries,
   };
 }
 
-export async function upsertGrowthCampaign(
+export async function createAdCampaign(
   pool: Pool,
-  input: {
-    id?: string;
-    createId?: string;
-    month: string;
-    platform: GrowthPlatform;
-    campaignName: string;
-    plannedBudgetPaise: number;
-    strategy?: Strategy;
-    expenseIds?: string[];
-    version?: string;
-    manualAttributedOrders?: number | null;
-    manualAttributedSalesPaise?: number | null;
-    attributionSource?: string;
-    isVerified?: boolean;
-    notes?: string;
-  },
+  body: Record<string, unknown>,
 ): Promise<string> {
-  if (!validMonth(input.month || '')) throw new Error('Valid month (YYYY-MM) is required.');
-  if (!input.campaignName?.trim()) throw new Error('Campaign name is required.');
-  if (!Number.isSafeInteger(input.plannedBudgetPaise) || input.plannedBudgetPaise < 0) {
-    throw new Error('Planned budget must be a non-negative integer in paise.');
+  const channel = body.channel as AdChannel;
+  if (!AD_CHANNELS.includes(channel)) {
+    throw new Error('Choose a valid channel (meta, google, swiggy, or zomato).');
+  }
+  const startDate = body.startDate;
+  const endDate = body.endDate;
+  if (!isValidDateStr(startDate) || !isValidDateStr(endDate)) {
+    throw new Error('Enter valid start and end dates (YYYY-MM-DD).');
+  }
+  if (endDate < startDate) {
+    throw new Error('End date must be on or after the start date.');
+  }
+  const spendPaise = Math.round(Number(body.spendPaise));
+  if (!Number.isFinite(spendPaise) || spendPaise <= 0) {
+    throw new Error('Ad spend must be greater than ₹0.');
+  }
+  const notes = typeof body.notes === 'string' ? body.notes.trim().slice(0, 300) : '';
+  const id = randomUUID();
+
+  await pool.query(
+    `INSERT INTO ad_campaigns (id, channel, start_date, end_date, spend_paise, notes)
+     VALUES ($1, $2, $3::date, $4::date, $5, $6)`,
+    [id, channel, startDate, endDate, spendPaise, notes],
+  );
+  return id;
+}
+
+export async function deleteAdCampaign(pool: Pool, id: string): Promise<void> {
+  if (!id || typeof id !== 'string') throw new Error('Missing campaign id.');
+  await pool.query(`DELETE FROM ad_campaigns WHERE id = $1`, [id]);
+}
+
+export async function updateAdRoiSettings(
+  pool: Pool,
+  body: Record<string, unknown>,
+): Promise<AdRoiSettings> {
+  const grossMarginPct = Number(body.grossMarginPct);
+  if (!Number.isFinite(grossMarginPct) || grossMarginPct <= 0 || grossMarginPct > 100) {
+    throw new Error('Gross margin % must be between 1 and 100.');
+  }
+  const carryoverDays =
+    body.carryoverDays === undefined ? CARRYOVER_DAYS : Math.round(Number(body.carryoverDays));
+  if (!Number.isFinite(carryoverDays) || carryoverDays < 0 || carryoverDays > 14) {
+    throw new Error('Carryover days must be between 0 and 14.');
   }
 
-  if (!['swiggy', 'zomato', 'walk_in', 'other'].includes(input.platform))
-    throw Error('Choose a valid platform.');
-  for (const n of [input.manualAttributedOrders, input.manualAttributedSalesPaise]) {
-    if (n != null && (!Number.isSafeInteger(n) || n < 0))
-      throw Error('Attributed results must be non-negative.');
-  }
-  const advanced = input.strategy !== undefined;
-  const strategy = advanced ? checkedStrategy(input.strategy!) : null;
-  const ids = input.expenseIds ?? [];
-  if (!Array.isArray(ids) || ids.some((id) => typeof id !== 'string') || new Set(ids).size !== ids.length)
-    throw Error('Invalid expense selection.');
-  if (advanced && !(await tableExists(pool, 'growth_expense_links')))
-    throw Error('Apply migration 013 to save strategy plans.');
-  const tx = await pool.connect();
-  try {
-    await tx.query('BEGIN');
-    if (input.id && advanced) {
-      const current = await tx.query(
-        'SELECT updated_at::text AS version,month FROM growth_campaigns WHERE id=$1 FOR UPDATE',
-        [input.id],
-      );
-      if (!current.rows[0] || current.rows[0].version !== input.version)
-        throw Error('Campaign changed. Reload before editing.');
-      if (current.rows[0].month !== input.month)
-        throw Error('Keep the campaign in its original reporting month.');
-    }
-    if (input.createId && !/^[a-z0-9-]{36}$/i.test(input.createId))
-      throw Error('Invalid campaign identifier.');
-    const id = input.id?.trim() || `grow-${input.createId || randomUUID()}`;
-    const saved = await tx.query(
-      `INSERT INTO growth_campaigns (
-       id, month, platform, campaign_name, planned_budget_paise,
-       manual_attributed_orders, manual_attributed_sales_paise,
-       attribution_source, is_verified, notes, updated_at
-     ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, NOW())
-     ${
-       !input.id
-         ? 'ON CONFLICT (id) DO NOTHING'
-         : `ON CONFLICT (id) DO UPDATE SET
-       month = EXCLUDED.month,
-       platform = EXCLUDED.platform,
-       campaign_name = EXCLUDED.campaign_name,
-       planned_budget_paise = EXCLUDED.planned_budget_paise,
-       manual_attributed_orders = EXCLUDED.manual_attributed_orders,
-       manual_attributed_sales_paise = EXCLUDED.manual_attributed_sales_paise,
-       attribution_source = EXCLUDED.attribution_source,
-       is_verified = EXCLUDED.is_verified,
-       notes = EXCLUDED.notes,
-       updated_at = NOW()`
-     }`,
-      [
-        id,
-        input.month,
-        input.platform,
-        input.campaignName.trim(),
-        input.plannedBudgetPaise,
-        input.manualAttributedOrders ?? null,
-        input.manualAttributedSalesPaise ?? null,
-        input.attributionSource?.trim() || 'Manual owner entry',
-        Boolean(input.isVerified),
-        input.notes?.trim() ?? '',
-      ],
-    );
-    if (!saved.rowCount) throw Error('This campaign was already saved. Reload its budget month to see it.');
-    if (advanced) {
-      await tx.query('UPDATE growth_campaigns SET strategy=$1::jsonb WHERE id=$2', [
-        JSON.stringify(strategy),
-        id,
-      ]);
-      await tx.query('DELETE FROM growth_expense_links WHERE campaign_id=$1', [id]);
-      if (ids.length) {
-        const eligible = await tx.query(
-          `SELECT id FROM expenses WHERE id=ANY($1::text[]) AND NOT is_voided AND category='ad_spend'
-          AND to_char(business_date,'YYYY-MM')=$2 ORDER BY id FOR UPDATE`,
-          [ids, input.month],
-        );
-        if (eligible.rowCount !== ids.length)
-          throw Error('An expense changed. Reload the campaign to review its spend.');
-        const linked = await tx.query(
-          `INSERT INTO growth_expense_links(expense_id,campaign_id)
-          SELECT unnest($1::text[]),$2 ON CONFLICT (expense_id) DO NOTHING`,
-          [ids, id],
-        );
-        if (linked.rowCount !== ids.length) throw Error('An expense is already linked to another campaign.');
-      }
-    }
-    await tx.query('COMMIT');
-    return id;
-  } catch (e) {
-    await tx.query('ROLLBACK').catch(() => undefined);
-    throw e;
-  } finally {
-    tx.release();
-  }
+  await pool.query(
+    `INSERT INTO ad_roi_settings (id, gross_margin_pct, carryover_days, updated_at)
+     VALUES (1, $1, $2, NOW())
+     ON CONFLICT (id) DO UPDATE SET
+       gross_margin_pct = EXCLUDED.gross_margin_pct,
+       carryover_days = EXCLUDED.carryover_days,
+       updated_at = NOW()`,
+    [grossMarginPct, carryoverDays],
+  );
+  return { grossMarginPct, carryoverDays };
 }
