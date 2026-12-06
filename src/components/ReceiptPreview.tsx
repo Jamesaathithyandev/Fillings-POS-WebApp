@@ -47,6 +47,26 @@ export default function ReceiptPreview({
       <div style={{ textAlign: align, marginBottom: 6 }}>
         {sample && <strong>SAMPLE · NO SALE</strong>}
         {unpaid && <div><strong>UNPAID · ORDER {bill.billNumber}</strong></div>}
+        <div
+          style={{
+            display: 'flex',
+            justifyContent: align === 'left' ? 'flex-start' : 'center',
+            marginBottom: 6,
+          }}
+        >
+          <img
+            src="/design/fillings-seal.png"
+            alt={settings.storeName || 'Fillings Cafe'}
+            width={settings.paperWidth === '58mm' ? 56 : 68}
+            height={settings.paperWidth === '58mm' ? 56 : 68}
+            style={{
+              width: settings.paperWidth === '58mm' ? 56 : 68,
+              height: settings.paperWidth === '58mm' ? 56 : 68,
+              objectFit: 'contain',
+              display: 'block',
+            }}
+          />
+        </div>
         <div style={{ fontWeight: 800, fontSize: '14px', letterSpacing: '0.03em' }}>
           {(settings.storeName || 'Fillings Cafe').toUpperCase()}
         </div>
