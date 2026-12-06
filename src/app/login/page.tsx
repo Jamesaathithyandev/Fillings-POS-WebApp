@@ -41,23 +41,17 @@ export default function LoginPage() {
   return (
     <main className="login-scene">
       <div className="login-story">
-        <span className="login-brand" style={{ display: 'inline-flex', alignItems: 'center', gap: 12 }}>
+        <span className="login-brand">
           <img
             src="/design/fillings-mascot.png"
             alt=""
-            width={52}
-            height={48}
+            width={42}
+            height={39}
             style={{ objectFit: 'contain' }}
           />
-          <img
-            src="/design/fillings-wordmark.png"
-            alt="Fillings"
-            width={170}
-            height={87}
-            style={{ width: 165, height: 'auto', objectFit: 'contain' }}
-          />
+          Fillings Cafe
         </span>
-        <h1>A fresh start<br />at Fillings.</h1>
+        <h1>A fresh start<br />at Fillings Cafe.</h1>
         <p>Open the counter and catch up on daily sales.</p>
       </div>
 
