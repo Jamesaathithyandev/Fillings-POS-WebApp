@@ -68,12 +68,22 @@ export default function AppShell({
         ×
       </button>
       <Link className="brand-mark" href="/" onClick={() => drawer.current?.close()}>
-        <span className="brand-dot" aria-hidden="true">
-          f.
-        </span>
-        <div>
-          <div className="brand-title">Fillings Cafe</div>
-          <div className="brand-sub">Owner POS</div>
+        <img
+          src="/design/fillings-mascot.png"
+          alt=""
+          width={38}
+          height={35}
+          style={{ flexShrink: 0, objectFit: 'contain' }}
+        />
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
+          <img
+            src="/design/fillings-wordmark.png"
+            alt="Fillings"
+            width={116}
+            height={59}
+            style={{ width: 112, height: 'auto', display: 'block', objectFit: 'contain' }}
+          />
+          <div className="brand-sub" style={{ paddingLeft: 2, opacity: 0.9 }}>Owner POS</div>
         </div>
       </Link>
 

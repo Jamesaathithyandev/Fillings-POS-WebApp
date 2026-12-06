@@ -1,38 +1,39 @@
 @import '@fontsource-variable/nunito';
 :root {
-  --hero-wall: #927b66;
-  --hero-overlay: linear-gradient(105deg, #301b109c, #301b1044 60%, #301b101a);
-  --story-shadow: 0 2px 12px #24140759;
-  --canvas: #fbf8f5;
-  --surface: #fff;
-  --surface-muted: #f8f5f2;
-  --surface-warm: #fff1e6;
-  --ink: #29201e;
-  --ink-secondary: #504541;
-  --ink-muted: #70625d;
-  --border: #eee6e1;
-  --border-strong: #d1bfb4;
-  --accent: #d92d2d;
-  --accent-deep: #b91c1c;
-  --accent-soft: #fff0ec;
-  --accent-ring: #d92d2d33;
-  --orange: #f97316;
-  --burnt: #ea580c;
-  --amber: #9b370b;
-  --amber-soft: #ffead5;
-  --yellow: #ffc451;
-  --grad: linear-gradient(115deg, var(--orange), var(--burnt));
-  --stat: linear-gradient(118deg, var(--amber), var(--accent));
-  --forest: #5ba81e;
-  --ok: #336515;
-  --ok-bg: #edf7e5;
-  --warn: #824707;
-  --warn-bg: #fff5d7;
-  --danger: #a51620;
-  --danger-bg: #fff0f1;
-  --rose: #ffcbc6;
-  --glass: #ffffff35;
-  --shade: #331c1880;
+  --hero-wall: #961F39;
+  --hero-overlay: linear-gradient(105deg, rgba(84, 15, 31, 0.74), rgba(150, 31, 57, 0.30) 60%, rgba(84, 15, 31, 0.16));
+  --story-shadow: 0 2px 12px rgba(46, 6, 15, 0.45);
+  --canvas: #FFFAF0;
+  --surface: #FFFFFF;
+  --surface-muted: #FFF5F2;
+  --surface-warm: #FFE2DC;
+  --ink: #4A1120;
+  --ink-secondary: #76152B;
+  --ink-muted: #961F39;
+  --border: #F2D2CC;
+  --border-strong: #E1ABA1;
+  --accent: #961F39;
+  --accent-deep: #741429;
+  --accent-soft: #FFE2DC;
+  --accent-ring: rgba(150, 31, 57, 0.22);
+  --orange: #B83350;
+  --burnt: #741429;
+  --amber: #961F39;
+  --amber-soft: #FFE2DC;
+  --yellow: #E68A9E;
+  --grad: linear-gradient(135deg, #961F39 0%, #6F1227 100%);
+  --stat: linear-gradient(135deg, #961F39 0%, #741429 100%);
+  --forest: #961F39;
+  --ok: #2B6B29;
+  --ok-bg: #ECF7E8;
+  --warn: #8B4A08;
+  --warn-bg: #FFF5D7;
+  --danger: #A51620;
+  --danger-bg: #FFE2DC;
+  --rose: #FFE2DC;
+  --cream: #FFFAF0;
+  --glass: rgba(255, 250, 240, 0.22);
+  --shade: rgba(74, 17, 32, 0.48);
   --radius-panel: 24px;
   --radius-xl: 20px;
   --radius-lg: 16px;
@@ -198,21 +199,21 @@ textarea {
 }
 
 .nav-item:hover {
-  background: var(--accent-deep);
-  color: var(--surface);
+  background: rgba(255, 226, 220, 0.16);
+  color: var(--cream);
 }
 
 .nav-item[aria-current='page'],
 .nav-item.active {
-  font-weight: 700;
-  background: var(--accent-deep);
-  color: var(--surface);
+  font-weight: 800;
+  background: var(--cream);
+  color: var(--accent);
 }
 
 .nav-item[aria-current='page'] svg,
 .nav-item.active svg {
   opacity: 1;
-  color: inherit;
+  color: var(--accent);
 }
 
 .rail-footer {
@@ -220,11 +221,23 @@ textarea {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  background: var(--grad);
+  background: rgba(255, 250, 240, 0.14);
+  border: 1px solid rgba(255, 226, 220, 0.24);
   padding: var(--s3);
   border-radius: var(--radius-lg);
   flex-direction: column;
-  color: var(--ink);
+  color: var(--cream);
+}
+
+.rail-footer .link-btn {
+  background: var(--cream);
+  color: var(--accent);
+  border-color: transparent;
+}
+
+.rail-footer .link-btn:hover:not(:disabled) {
+  background: var(--surface-warm);
+  color: var(--accent-deep);
 }
 
 .owner-badge {
@@ -1090,10 +1103,10 @@ table.data-table tbody tr.clickable:hover {
 
 .login-card {
   backdrop-filter: blur(12px);
-  border: 1px solid var(--surface);
+  border: 1px solid var(--surface-warm);
   border-radius: var(--radius-panel);
   color: var(--ink);
-  background: var(--surface-warm);
+  background: var(--cream);
   box-shadow: var(--shadow-elevated);
   padding: clamp(32px, 9vh, 90px) clamp(24px, 4vw, 56px);
 }
@@ -1138,12 +1151,12 @@ table.data-table tbody tr.clickable:hover {
   background: var(--surface);
   border-radius: var(--radius-md);
   font-size: 0.94rem;
-  border: 1px solid transparent;
+  border: 1px solid var(--border-strong);
 }
 
 .input-with-icon input:focus {
-  border-color: var(--forest);
-  box-shadow: 0 0 0 3px var(--ok-bg);
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-ring);
   outline: none;
 }
 
@@ -1170,19 +1183,19 @@ table.data-table tbody tr.clickable:hover {
   min-height: 48px;
   padding: 12px 16px;
   border: 0;
-  background: var(--forest);
+  background: var(--accent);
   font-size: 0.96rem;
   cursor: pointer;
   box-shadow: var(--shadow-card);
   transition: background-color 0.15s ease;
-  color: var(--ink);
+  color: var(--cream);
   border-radius: var(--radius-sm);
   font-weight: 900;
 }
 
 .login-submit-btn:hover:not(:disabled) {
-  background: var(--ok);
-  color: var(--surface);
+  background: var(--accent-deep);
+  color: var(--cream);
 }
 
 .login-submit-btn:disabled {
