@@ -16,7 +16,6 @@ export const APP_NAV: NavEntry[] = [
   { name: 'Customers', shortName: 'Customers', href: '/customers', group: 'Operations', mobileTab: true },
   { name: 'Expenses', shortName: 'Expenses', href: '/expenses', group: 'Finance & Stock' },
   { name: 'Growth', shortName: 'Growth', href: '/growth', group: 'Finance & Stock' },
-  { name: 'Inventory', shortName: 'Inventory', href: '/inventory', group: 'Finance & Stock' },
   { name: 'Reports', shortName: 'Reports', href: '/reports', group: 'Finance & Stock', mobileTab: true },
   { name: 'Settings', shortName: 'Settings', href: '/settings', group: 'System' },
 ];

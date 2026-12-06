@@ -108,7 +108,7 @@ export function DashboardIntro() {
   const entries = query.trim()
     ? APP_NAV.filter((i) => i.name.toLowerCase().includes(query.trim().toLowerCase()))
     : APP_NAV.filter((i) =>
-        ['/sales', '/menu', '/delivery', '/customers', '/inventory', '/reports'].includes(i.href),
+        ['/sales', '/menu', '/delivery', '/customers', '/growth', '/reports'].includes(i.href),
       );
   return (
     <>
