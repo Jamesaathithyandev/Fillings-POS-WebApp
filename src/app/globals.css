@@ -1282,8 +1282,8 @@ dialog.detail-dialog::backdrop {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 12px;
   line-height: 1.42;
-  color: var(--ink);
-  background: var(--surface);
+  color: #000;
+  background: #fff;
   padding: 16px 14px;
   border: 1px dashed var(--border-strong);
   border-radius: var(--radius-sm);

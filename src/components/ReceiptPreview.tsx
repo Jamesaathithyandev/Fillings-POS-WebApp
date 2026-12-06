@@ -33,7 +33,7 @@ export default function ReceiptPreview({
 }) {
   const hrStyle = {
     border: 0,
-    borderTop: `1px ${settings.dividerStyle === 'solid' ? 'solid' : 'dashed'} var(--ink)`,
+    borderTop: `1px ${settings.dividerStyle === 'solid' ? 'solid' : 'dashed'} #000`,
     margin: '8px 0',
   };
   const align = settings.headerAlignment === 'left' ? 'left' : 'center';
@@ -64,6 +64,7 @@ export default function ReceiptPreview({
               height: settings.paperWidth === '58mm' ? 56 : 68,
               objectFit: 'contain',
               display: 'block',
+              filter: 'grayscale(100%) contrast(175%)',
             }}
           />
         </div>
@@ -185,7 +186,7 @@ export default function ReceiptPreview({
           fontSize: '13px',
           marginTop: 5,
           paddingTop: 4,
-          borderTop: `1px ${settings.dividerStyle === 'solid' ? 'solid' : 'dashed'} var(--ink)`,
+          borderTop: `1px ${settings.dividerStyle === 'solid' ? 'solid' : 'dashed'} #000`,
         }}
       >
         <span>TOTAL</span>
