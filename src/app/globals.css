@@ -1280,24 +1280,26 @@ dialog.detail-dialog::backdrop {
   width: 100%;
   margin: 0 auto;
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 12px;
-  line-height: 1.42;
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
+  line-height: 1.34;
   color: #000;
   background: #fff;
-  padding: 16px 14px;
+  padding: 12px;
   border: 1px dashed var(--border-strong);
   border-radius: var(--radius-sm);
   box-shadow: var(--shadow-card);
+  box-sizing: border-box;
 }
 
 .receipt-sheet.receipt-58 {
-  max-width: 230px;
-  font-size: 11px;
-  padding: 12px 10px;
+  max-width: 220px;
+  font-size: 10px;
+  padding: 10px 8px;
 }
 
 .receipt-sheet.receipt-80 {
-  max-width: 300px;
+  max-width: 272px;
 }
 
 .toggle-grid {
@@ -1435,12 +1437,14 @@ dialog.detail-dialog::backdrop {
 
 @media print {
   @page {
-    size: 80mm auto;
-    margin: 2mm;
+    margin: 1mm 2mm;
   }
   html,
   body {
-    background: var(--surface) !important;
+    background: #fff !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    width: 100% !important;
     height: auto !important;
     min-height: 0 !important;
     min-block-size: 0 !important;
@@ -1468,13 +1472,17 @@ dialog.detail-dialog::backdrop {
     box-shadow: none !important;
     max-width: 100% !important;
     width: 100% !important;
+    max-inline-size: 100% !important;
+    inline-size: 100% !important;
     height: auto !important;
+    max-height: none !important;
     max-block-size: none !important;
     overflow: visible !important;
     padding: 0 !important;
     margin: 0 !important;
   }
   dialog.receipt-dialog .dialog-body {
+    margin: 0 !important;
     padding: 0 !important;
     max-block-size: none !important;
     overflow: visible !important;
@@ -1486,20 +1494,24 @@ dialog.detail-dialog::backdrop {
     display: none !important;
   }
   .receipt-sheet.receipt-58 {
-    max-width: 54mm;
     width: 100%;
+    max-width: 46mm;
+    margin: 0;
+    border: 0;
+    box-shadow: none;
+    padding: 0;
+    font-size: 9.5px;
+    line-height: 1.28;
+  }
+  .receipt-sheet.receipt-80 {
+    width: 100%;
+    max-width: 64mm;
+    margin: 0 auto;
     border: 0;
     box-shadow: none;
     padding: 0;
     font-size: 10.5px;
-  }
-  .receipt-sheet.receipt-80 {
-    max-width: 72mm;
-    width: 100%;
-    border: 0;
-    box-shadow: none;
-    padding: 0;
-    font-size: 11.5px;
+    line-height: 1.3;
   }
 }
 

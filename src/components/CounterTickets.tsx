@@ -31,7 +31,7 @@ export function KitchenTicket({
         {bill.orderType === 'takeaway' ? 'TAKEAWAY' : 'DINE-IN'} · {label}
       </b>
       <div>{new Date(bill.paidAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })} IST</div>
-      <p>
+      <p className="kitchen-ticket-status">
         <b>
           {delta
             ? delta.label
@@ -45,40 +45,54 @@ export function KitchenTicket({
       )}
       {displayLines.map((item, idx) => (
         <section key={'id' in item ? item.id : `${item.lineKey}-${idx}`}>
-          <strong>
-            {delta?.mode === 'delta' ? '+' : ''}
-            {item.quantity} × {item.itemName}
-            {item.sizeLabel && ' · ' + item.sizeLabel}
-          </strong>
-          {item.addons.map((a) => (
-            <div key={a.id}>+ {a.name}</div>
-          ))}
-          {item.comboComponents.map((a) => (
-            <div key={a.componentItemId}>
-              {item.quantity * a.quantity} × {a.componentName}
-            </div>
-          ))}
-          {item.prepNote && (
-            <div>
-              <b>Note: {item.prepNote}</b>
+          <div className="kot-item-title">
+            <strong>
+              {delta?.mode === 'delta' ? '+' : ''}
+              {item.quantity} × {item.itemName}
+              {item.sizeLabel ? ` · ${item.sizeLabel}` : ''}
+              {item.comboComponents.length > 0 ? ' [COMBO]' : ''}
+            </strong>
+          </div>
+          {(item.comboComponents.length > 0 || item.addons.length > 0 || item.prepNote) && (
+            <div className="kot-sublines">
+              {item.comboComponents.map((a) => (
+                <div key={a.componentItemId}>
+                  - {item.quantity * a.quantity} × {a.componentName}
+                </div>
+              ))}
+              {item.addons.map((a) => (
+                <div key={a.id}>+ {a.name}</div>
+              ))}
+              {item.prepNote && (
+                <div>
+                  <b>Note: {item.prepNote}</b>
+                </div>
+              )}
             </div>
           )}
         </section>
       ))}
       {cancelledLines.length > 0 && (
-        <div style={{ marginTop: 8, paddingTop: 6, borderTop: '1px dashed #000' }}>
+        <div style={{ marginTop: 6, paddingTop: 5, borderTop: '1px dashed #000' }}>
           <strong>CANCELLED / REDUCED (already in kitchen):</strong>
           {cancelledLines.map((c, idx) => (
-            <div key={`${c.lineKey}-cancel-${idx}`}>
-              <b>
-                CANCEL −{c.deltaQty} × {c.itemName}
-                {c.sizeLabel ? ` (${c.sizeLabel})` : ''}
-              </b>
-              {c.comboComponents.map((cc) => (
-                <div key={cc.componentItemId}>
-                  −{c.deltaQty * cc.quantity} × {cc.componentName}
+            <div key={`${c.lineKey}-cancel-${idx}`} style={{ marginTop: 3 }}>
+              <div className="kot-item-title">
+                <b>
+                  CANCEL −{c.deltaQty} × {c.itemName}
+                  {c.sizeLabel ? ` (${c.sizeLabel})` : ''}
+                  {c.comboComponents.length > 0 ? ' [COMBO]' : ''}
+                </b>
+              </div>
+              {c.comboComponents.length > 0 && (
+                <div className="kot-sublines">
+                  {c.comboComponents.map((cc) => (
+                    <div key={cc.componentItemId}>
+                      - −{c.deltaQty * cc.quantity} × {cc.componentName}
+                    </div>
+                  ))}
                 </div>
-              ))}
+              )}
             </div>
           ))}
         </div>
