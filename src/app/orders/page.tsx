@@ -2,7 +2,7 @@ import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import SalesClient from '@/components/SalesClient';
 import { SESSION_COOKIE_NAME, verifySessionToken } from '@/backend/auth/session';
-import { getPostgresPool } from '@/backend/database';
+import { getSyncedPostgresPool } from '@/backend/database';
 import { getSalesWorkspace } from '@/backend/modules/sales/service';
 
 export const dynamic = 'force-dynamic';
@@ -15,7 +15,7 @@ export default async function OrdersPage() {
     redirect('/login');
   }
 
-  const pool = getPostgresPool();
+  const pool = await getSyncedPostgresPool();
   const initialData = await getSalesWorkspace(pool);
   return <SalesClient initialData={initialData} initialTab="orders" />;
 }

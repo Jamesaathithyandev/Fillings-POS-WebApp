@@ -1,5 +1,7 @@
 import express, { type Express } from 'express';
 import { createAuthRouter } from './auth/routes';
+import { getSyncedPostgresPool } from './database';
+import { isDemoModeEnabled } from './modules/demo/service';
 import { createDashboardRouter } from './modules/dashboard/routes';
 import { createMenuRouter } from './modules/menu/routes';
 import { createPublicMenuRouter } from './modules/menu/publicRoutes';
@@ -22,7 +24,12 @@ export function createApiApp(): Express {
   app.use(express.json());
 
   app.get('/api/health', (_req, res) => {
-    res.json({ ok: true, service: 'fillings-web-pos' });
+    res.json({ ok: true, service: 'fillings-web-pos', demoMode: isDemoModeEnabled() });
+  });
+
+  app.use('/api', async (_req, _res, next) => {
+    await getSyncedPostgresPool();
+    next();
   });
 
   app.use('/api/auth', createAuthRouter());

@@ -7,6 +7,7 @@ import type {
   ApprovedCustomerDiscount,
   EligibleDiscountEvaluation,
   KitchenStatus,
+  KotDeltaResult,
   KotLineSnapshot,
   QrDiscountRule,
 } from './qrIntegration';
@@ -104,11 +105,51 @@ export interface CheckoutLineInput {
   mascotMeta?: MascotSuggestionMeta | null;
 }
 
+export interface QrAlertBatchLine {
+  itemName: string;
+  sizeLabel?: string | null;
+  summaryText?: string;
+  prepNote?: string;
+  quantity: number;
+  unitPricePaise: number;
+  lineTotalPaise: number;
+}
+
 export interface CustomerDraftInput {
   phone?: string;
   name?: string;
   address?: string;
   notes?: string;
+  qrAlertPending?: boolean;
+  qrAlertKind?: 'new' | 'added';
+  qrAlertEventId?: string;
+  qrAlertCreatedAt?: string;
+  qrAlertGuestName?: string | null;
+  qrAlertTableLabel?: string;
+  qrAlertBatchLines?: QrAlertBatchLine[];
+}
+
+export interface QrPendingAlertView {
+  heldOrderId: string;
+  heldVersion: string;
+  orderNumber: string;
+  ticketLabel: string;
+  tableCode: string | null;
+  orderType: OrderType;
+  kitchenStatus: KitchenStatus;
+  guestName: string;
+  alertKind: 'new' | 'added';
+  alertEventId: string;
+  alertCreatedAt: string;
+  batchItems: QrAlertBatchLine[];
+  batchTotalPaise: number;
+  fullItemsCount: number;
+  estimatedTotalPaise: number;
+  kotPrintCount: number;
+  kotDelta: KotDeltaResult;
+  currentKotLines: KotLineSnapshot[];
+  lastGuestNote: string;
+  billSnapshot: SalesBillView;
 }
 
 export interface CheckoutInput {

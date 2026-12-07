@@ -1,6 +1,7 @@
 import { cookies } from 'next/headers';
 import { SESSION_COOKIE_NAME, verifySessionToken } from '@/backend/auth/session';
-import { getPostgresPool } from '@/backend/database';
+import { getSyncedPostgresPool } from '@/backend/database';
+import { isDemoModeEnabled } from '@/backend/modules/demo/service';
 import { buildPublicQrCatalog } from '@/backend/modules/menu/qrCatalog';
 import { getMenuData, parseIstDateTimeInput } from '@/backend/modules/menu/service';
 import { DEFAULT_PUBLIC_QR_CHECKOUT } from '@/backend/modules/qrCheckout/insights';
@@ -101,7 +102,7 @@ export async function loadPublicQrCatalog(
     }
   }
 
-  const pool = getPostgresPool();
+  const pool = await getSyncedPostgresPool();
   const [menu, checkoutQuestions, resolvedQr] = await Promise.all([
     getMenuData(pool, validAsOf ? targetNow : undefined),
     getPublicQrCheckoutConfig(pool),
@@ -110,6 +111,7 @@ export async function loadPublicQrCatalog(
   if (menu.databaseStatus !== 'connected' || !menu.migrationApplied) {
     return {
       ...buildDemoFallbackCatalog(),
+      demoMode: isDemoModeEnabled(),
       checkoutQuestions,
       orderingAvailability: resolvedQr.availability,
       qrValidation: resolvedQr.validation,
@@ -117,6 +119,7 @@ export async function loadPublicQrCatalog(
   }
   return {
     ...buildPublicQrCatalog(menu, targetNow, { previewAsOfIst: validAsOf }),
+    demoMode: isDemoModeEnabled(),
     checkoutQuestions,
     orderingAvailability: resolvedQr.availability,
     qrValidation: resolvedQr.validation,

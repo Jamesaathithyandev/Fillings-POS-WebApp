@@ -2,7 +2,7 @@ import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import SettingsClient from '@/components/SettingsClient';
 import { SESSION_COOKIE_NAME, verifySessionToken } from '@/backend/auth/session';
-import { checkDatabaseHealth, getPostgresPool, getStorageUsage } from '@/backend/database';
+import { checkDatabaseHealth, getSyncedPostgresPool, getStorageUsage } from '@/backend/database';
 import { getDeliveryWorkspace } from '@/backend/modules/delivery/service';
 import { getLoyaltySettings } from '@/backend/modules/loyalty/service';
 import { getQrCheckoutSettings } from '@/backend/modules/qrCheckout/service';
@@ -16,7 +16,7 @@ export const dynamic = 'force-dynamic';
 export default async function SettingsPage() {
   const cookieStore = await cookies();
   if (!(await verifySessionToken(cookieStore.get(SESSION_COOKIE_NAME)?.value))) redirect('/login');
-  const pool = getPostgresPool();
+  const pool = await getSyncedPostgresPool();
   const health = await checkDatabaseHealth(pool);
   const [
     loyalty,

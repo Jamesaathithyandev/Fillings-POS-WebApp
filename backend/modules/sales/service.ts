@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import type { Pool } from 'pg';
 import { checkDatabaseHealth, tableExists } from '../../database';
+import { isDemoModeEnabled } from '../demo/service';
 import { normalizeIndianMobile, normalizePhoneDigitsForSearch } from '../customers/service';
 import {
   computePointsEarned,
@@ -844,7 +845,8 @@ export async function createPaidBill(
   const redeemPoints = input.loyaltyPointsToRedeem ?? 0;
   const loyaltySettings = hasLoyalty ? await getLoyaltySettings(pool) : null;
 
-  const billId = input.heldOrderId || `bill-${randomUUID()}`;
+  const demoActive = isDemoModeEnabled();
+  const billId = input.heldOrderId || `${demoActive ? 'bill-demo-' : 'bill-'}${randomUUID()}`;
   const dateCompact = businessDate.replace(/-/g, '');
 
   let claimedOrderSource: 'counter' | 'qr' = 'counter';
@@ -910,7 +912,7 @@ export async function createPaidBill(
            ON CONFLICT (phone_normalized) DO NOTHING
            RETURNING id`,
           [
-            `cust-${randomUUID()}`,
+            `${demoActive ? 'cust-demo-' : 'cust-'}${randomUUID()}`,
             draftNameRaw,
             norm.display,
             norm.normalized,
@@ -1026,7 +1028,7 @@ export async function createPaidBill(
       [businessDate],
     );
     const seq = Number(maxSeqRes.rows[0]?.max_seq ?? 0) + 1;
-    const billNumber = `FC-${dateCompact}-${String(seq).padStart(4, '0')}`;
+    const billNumber = `${demoActive ? 'DEMO' : 'FC'}-${dateCompact}-${String(seq).padStart(4, '0')}`;
 
     await tx.query(
       hasStage6
@@ -1343,7 +1345,8 @@ export async function saveHeldOrder(
   const businessDate = input.businessDate || getTodayIstDate();
   const draftId = input.draftId || randomUUID();
   if (!/^[a-z0-9-]{36}$/i.test(draftId)) throw new SalesError('Invalid draft identifier.',400);
-  const id = input.id?.trim() || `hold-${draftId}`;
+  const demoActive = isDemoModeEnabled();
+  const id = input.id?.trim() || `${demoActive ? 'hold-demo-' : 'hold-'}${draftId}`;
   const label =
     input.ticketLabel?.trim() ||
     input.customerDraft?.name?.trim() ||

@@ -250,6 +250,7 @@ export default function QrOrderClient({
   const [qrCardOpen, setQrCardOpen] = useState(false);
   const [embeddedIframe, setEmbeddedIframe] = useState(false);
   const [activeOrder, setActiveOrder] = useState<PublicGuestOrderView | null>(null);
+  const [guestName, setGuestName] = useState('');
   const [orderStatusOpen, setOrderStatusOpen] = useState(false);
   const [addingToOrderMode, setAddingToOrderMode] = useState(false);
   const [submittingOrder, setSubmittingOrder] = useState(false);
@@ -262,6 +263,17 @@ export default function QrOrderClient({
   } | null>(null);
 
   const isDemoPreviewMode = Boolean(isAdminPreview || catalog.previewAsOfIst || embeddedIframe);
+  const openActiveOrder =
+    !isDemoPreviewMode &&
+    activeOrder &&
+    !activeOrder.isPaid &&
+    activeOrder.kitchenStatus !== 'cancelled' &&
+    (entryType !== 'table' ||
+      !initialTableCode ||
+      !activeOrder.tableCode ||
+      activeOrder.tableCode === initialTableCode)
+      ? activeOrder
+      : null;
 
   // Toast with optional Undo
   const [toast, setToast] = useState<{ text: string; undoLineKey?: string } | null>(null);
@@ -406,6 +418,13 @@ export default function QrOrderClient({
       // Ignore corrupt storage
     }
     setCartHydrated(true);
+
+    try {
+      const savedGuest = sessionStorage.getItem('fillings_qr_guest_name_v1');
+      if (savedGuest) setGuestName(savedGuest);
+    } catch {
+      // Ignore storage error
+    }
 
     if (!isAdminPreview && !catalog.previewAsOfIst) {
       let inIframe = false;
@@ -885,6 +904,7 @@ export default function QrOrderClient({
 
   function handleOpenCart() {
     void refreshLiveCatalog();
+    void refreshActiveOrder();
     setPreviewSubmitted(false);
     setSubmitError(null);
     setCartOpen(true);
@@ -996,13 +1016,7 @@ export default function QrOrderClient({
     if (cart.lines.length === 0 || cartDriftIssues.length > 0) return;
     if (submitInFlightRef.current || submittingOrder) return;
 
-    const appendOrder =
-      addingToOrderMode &&
-      activeOrder &&
-      !activeOrder.isPaid &&
-      activeOrder.kitchenStatus !== 'cancelled'
-        ? activeOrder
-        : null;
+    const appendOrder = openActiveOrder;
 
     const fingerprint = computeCurrentAttemptFingerprint(appendOrder?.orderId ?? null);
     const attemptKey =
@@ -1034,12 +1048,14 @@ export default function QrOrderClient({
 
     try {
       const items = buildOrderPayloadItems();
+      const trimmedGuestName = guestName.trim() || null;
       const res = appendOrder
         ? await fetch(`/api/public/orders/${encodeURIComponent(appendOrder.orderId)}/items`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
               additionIdempotencyKey: attemptKey,
+              guestName: trimmedGuestName,
               items,
             }),
           })
@@ -1060,6 +1076,7 @@ export default function QrOrderClient({
               campaignCode: cart.attribution.campaignCode,
               orderType: effectiveOrderType,
               packagingChargePaise,
+              guestName: trimmedGuestName,
               discoveryState: cart.attribution.discoveryState,
               discoverySource: cart.attribution.discoverySource,
               discoveryLabelSnapshot: cart.attribution.discoveryLabelSnapshot,
@@ -1354,9 +1371,11 @@ export default function QrOrderClient({
             ? `OWNER PREVIEW · ${catalog.previewAsOfIst}`
             : isDemoPreviewMode
               ? 'ADMIN MOBILE PREVIEW · DEMO MODE'
-              : catalog.source === 'database'
-                ? 'LIVE MENU · FILLINGS CAFE'
-                : 'SAMPLE MENU PREVIEW'}
+            : catalog.source === 'database'
+              ? catalog.demoMode
+                ? 'DEMO MODE · FILLINGS CAFE'
+                : 'LIVE MENU · FILLINGS CAFE'
+              : 'SAMPLE MENU PREVIEW'}
         </span>
         <span>{isDemoPreviewMode ? 'Demo preview only' : 'Pay at the counter'}</span>
       </div>
@@ -1450,11 +1469,11 @@ export default function QrOrderClient({
               color: kitchenStatusTone(activeOrder).color,
             }}
           >
-            <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0, flexWrap: 'wrap' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0, flexWrap: 'wrap' }}>
               <strong>{activeOrder.orderNumber}</strong>
               <span>· {formatKitchenStatusLabel(activeOrder)}</span>
               <span>· {formatRupees(activeOrder.payableTotalPaise)}</span>
-              {addingToOrderMode && !activeOrder.isPaid && activeOrder.kitchenStatus !== 'cancelled' && (
+              {openActiveOrder && (
                 <span
                   style={{
                     background: 'var(--qr-cherry)',
@@ -1465,7 +1484,7 @@ export default function QrOrderClient({
                     fontWeight: 800,
                   }}
                 >
-                  Adding items
+                  Tab Open · Add anytime
                 </span>
               )}
             </div>
@@ -3356,23 +3375,73 @@ export default function QrOrderClient({
                 ))}
               </div>
 
-              {addingToOrderMode && activeOrder && !activeOrder.isPaid && activeOrder.kitchenStatus !== 'cancelled' ? (
+              {openActiveOrder ? (
                 <div
                   style={{
-                    background: '#fff',
-                    border: '1px solid var(--qr-border)',
+                    background: 'var(--qr-blush-soft)',
+                    border: '1.5px solid var(--qr-cherry)',
                     borderRadius: 14,
-                    padding: '9px 12px',
-                    fontSize: '0.78rem',
-                    color: 'var(--qr-ink-muted)',
+                    padding: '10px 12px',
+                    fontSize: '0.8rem',
+                    color: 'var(--qr-cherry-deep)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 4,
                   }}
                 >
-                  Adding to active {activeOrder.orderType === 'takeaway' ? 'Takeaway' : 'Dine-in'} bill ({activeOrder.orderNumber})
-                  {activeOrder.packagingChargePaise > 0
-                    ? ` · Packaging ${formatRupees(activeOrder.packagingChargePaise)} already included`
-                    : ''}.
+                  <strong>
+                    Active Tab {openActiveOrder.orderNumber} stays open ({openActiveOrder.items.length} item
+                    {openActiveOrder.items.length === 1 ? '' : 's'} already ordered ·{' '}
+                    {formatRupees(openActiveOrder.payableTotalPaise)})
+                  </strong>
+                  <span>
+                    Only the new items above will be sent to the kitchen &amp; added to your bill now.
+                  </span>
                 </div>
-              ) : checkoutQuestions.takeawayOptions.length > 0 ? (
+              ) : (
+                <>
+                  {!isDemoPreviewMode && (
+                    <div
+                      style={{
+                        background: '#fff',
+                        border: '1px solid var(--qr-border)',
+                        borderRadius: 14,
+                        padding: '10px 12px',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 6,
+                      }}
+                    >
+                      <label htmlFor="qr-guest-name" style={{ fontSize: '0.8rem', fontWeight: 700 }}>
+                        Your name (optional, helps counter call out your order)
+                      </label>
+                      <input
+                        id="qr-guest-name"
+                        type="text"
+                        maxLength={60}
+                        placeholder="e.g. Aarav"
+                        value={guestName}
+                        onChange={(e) => {
+                          const v = e.target.value;
+                          setGuestName(v);
+                          try {
+                            sessionStorage.setItem('fillings_qr_guest_name_v1', v);
+                          } catch {
+                            // Ignore storage error
+                          }
+                        }}
+                        style={{
+                          width: '100%',
+                          minHeight: 38,
+                          padding: '6px 10px',
+                          borderRadius: 10,
+                          border: '1px solid var(--qr-border)',
+                          fontSize: '0.86rem',
+                        }}
+                      />
+                    </div>
+                  )}
+                  {checkoutQuestions.takeawayOptions.length > 0 && (
                 <div
                   style={{
                     background: '#fff',
@@ -3444,10 +3513,11 @@ export default function QrOrderClient({
                     </div>
                   )}
                 </div>
-              ) : null}
+                  )}
+                </>
+              )}
 
-              {showCheckoutQuestions &&
-                !(addingToOrderMode && activeOrder && !activeOrder.isPaid && activeOrder.kitchenStatus !== 'cancelled') && (
+              {showCheckoutQuestions && !openActiveOrder && (
                 <section
                   aria-label="Tell us about your visit"
                   style={{
@@ -3721,20 +3791,20 @@ export default function QrOrderClient({
         {cart.lines.length > 0 && (
           <div className="qr-sheet-footer">
             <div style={{ display: 'flex', flexDirection: 'column', gap: 3, fontSize: '0.8rem' }}>
-              {addingToOrderMode && activeOrder && !activeOrder.isPaid && activeOrder.kitchenStatus !== 'cancelled' ? (
+              {openActiveOrder ? (
                 <>
                   <div style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--qr-ink-muted)' }}>
-                    <span>Existing bill ({activeOrder.orderNumber})</span>
-                    <span>{formatRupees(activeOrder.payableTotalPaise)}</span>
+                    <span>Already on active tab ({openActiveOrder.orderNumber})</span>
+                    <span>{formatRupees(openActiveOrder.payableTotalPaise)}</span>
                   </div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--qr-ink-muted)' }}>
-                    <span>Adding ({totalItems})</span>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--qr-cherry-deep)', fontWeight: 700 }}>
+                    <span>New items being ordered now ({totalItems})</span>
                     <span>+{formatRupees(payableTotalPaise)}</span>
                   </div>
                   <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '1rem', fontWeight: 900, marginTop: 2 }}>
-                    <span>Updated Bill Total</span>
+                    <span>Updated Tab Total</span>
                     <span style={{ color: 'var(--qr-cherry)' }}>
-                      {formatRupees(activeOrder.payableTotalPaise + payableTotalPaise)}
+                      {formatRupees(openActiveOrder.payableTotalPaise + payableTotalPaise)}
                     </span>
                   </div>
                 </>
@@ -3816,7 +3886,7 @@ export default function QrOrderClient({
               <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
                 {!isDemoPreviewMode &&
                   (isQrCodeBlocked ||
-                    (addingToOrderMode && activeOrder && !activeOrder.isPaid
+                    (openActiveOrder
                       ? !canAddToExistingOrder
                       : !canPlaceNewOrder)) && (
                     <div
@@ -3845,7 +3915,7 @@ export default function QrOrderClient({
                     cartDriftIssues.length > 0 ||
                     submittingOrder ||
                     (!isDemoPreviewMode &&
-                      (addingToOrderMode && activeOrder && !activeOrder.isPaid
+                      (openActiveOrder
                         ? !canAddToExistingOrder
                         : !canPlaceNewOrder))
                   }
@@ -3858,16 +3928,16 @@ export default function QrOrderClient({
                       : !isDemoPreviewMode && isQrCodeBlocked
                         ? 'QR Code Disabled / Invalid'
                         : !isDemoPreviewMode &&
-                            (addingToOrderMode && activeOrder && !activeOrder.isPaid
+                            (openActiveOrder
                               ? !canAddToExistingOrder
                               : !canPlaceNewOrder)
                           ? 'Ordering Currently Closed / Paused'
                           : submitError
-                            ? `Retry · ${addingToOrderMode && activeOrder ? formatRupees(payableTotalPaise) : formatRupees(finalPayablePaise)}`
+                            ? `Retry · ${openActiveOrder ? formatRupees(payableTotalPaise) : formatRupees(finalPayablePaise)}`
                             : isDemoPreviewMode
                               ? `Preview order · ${formatRupees(finalPayablePaise)}`
-                              : addingToOrderMode && activeOrder && !activeOrder.isPaid && activeOrder.kitchenStatus !== 'cancelled'
-                                ? `Add to Order ${activeOrder.orderNumber} · +${formatRupees(payableTotalPaise)}`
+                              : openActiveOrder
+                                ? `Place order (new items only) · +${formatRupees(payableTotalPaise)}`
                                 : `Place order · ${formatRupees(finalPayablePaise)}`}
                 </button>
                 {!isDemoPreviewMode && (

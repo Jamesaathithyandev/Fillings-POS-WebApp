@@ -2,7 +2,7 @@ import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import GrowthClient from '@/components/GrowthClient';
 import { SESSION_COOKIE_NAME, verifySessionToken } from '@/backend/auth/session';
-import { getPostgresPool } from '@/backend/database';
+import { getSyncedPostgresPool } from '@/backend/database';
 import { getQrGrowthAnalytics } from '@/backend/modules/growth/qrAnalytics';
 import { getGrowthWorkspace } from '@/backend/modules/growth/service';
 
@@ -16,7 +16,7 @@ export default async function GrowthPage({
   const cookieStore = await cookies();
   if (!(await verifySessionToken(cookieStore.get(SESSION_COOKIE_NAME)?.value))) redirect('/login');
   const sp = await searchParams;
-  const pool = getPostgresPool();
+  const pool = await getSyncedPostgresPool();
   const [initialData, initialQrAnalytics] = await Promise.all([
     getGrowthWorkspace(pool),
     getQrGrowthAnalytics(pool, {

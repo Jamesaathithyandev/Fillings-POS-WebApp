@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import type { Pool } from 'pg';
 import { getPostgresPool } from '../../database';
+import { isDemoModeEnabled } from '../demo/service';
 import { buildPublicQrCatalog } from '../menu/qrCatalog';
 import { getMenuData } from '../menu/service';
 import { buildGuestInsightSnapshot } from '../qrCheckout/insights';
@@ -19,9 +20,12 @@ import {
   hashGuestToken,
   verifyGuestTokenHash,
 } from './guestSession';
+import { getReceiptSettings } from '../receipt/service';
+import { DEFAULT_RECEIPT_SETTINGS, type ReceiptSettings } from '../receipt/types';
 import { listQrDiscountRules } from './qrDiscountService';
 import {
   buildKotLineKey,
+  computeKotDelta,
   evaluateEligibleQrDiscounts,
   reconcileApprovedCustomerDiscount,
   resolveGuestOrderLinesAgainstCatalog,
@@ -32,7 +36,48 @@ import {
   type PublicGuestOrderView,
 } from './qrIntegration';
 import { computeOrderTotals, getTodayIstDate, loadBillById, SalesError } from './service';
-import type { CheckoutLineInput, CustomerDraftInput, OrderType, SalesBillView } from './types';
+import type {
+  CheckoutLineInput,
+  CustomerDraftInput,
+  OrderType,
+  QrAlertBatchLine,
+  QrPendingAlertView,
+  SalesBillView,
+} from './types';
+
+function toAlertBatchLines(lines: CheckoutLineInput[]): QrAlertBatchLine[] {
+  return lines.map((l) => {
+    const unit = l.agreedUnitPricePaise ?? l.expectedUnitPricePaise ?? 0;
+    return {
+      itemName: l.itemName ?? 'Menu item',
+      sizeLabel: l.sizeLabel ?? null,
+      summaryText: l.summaryText ?? '',
+      prepNote: l.prepNote ?? '',
+      quantity: l.quantity,
+      unitPricePaise: unit,
+      lineTotalPaise: unit * l.quantity,
+    };
+  });
+}
+
+function toKotSnapshots(lines: CheckoutLineInput[]): KotLineSnapshot[] {
+  return lines.map((l) => ({
+    lineKey: buildKotLineKey({
+      itemId: l.itemId,
+      sizeId: l.sizeId,
+      addonIds: l.addonIds,
+      slotChoiceIds: l.slotChoiceIds,
+      comboComponents: l.comboComponentsSnapshot,
+      prepNote: l.prepNote,
+    }),
+    itemName: l.itemName ?? 'Menu item',
+    sizeLabel: l.sizeLabel ?? null,
+    addons: l.addonsSnapshot ?? [],
+    comboComponents: l.comboComponentsSnapshot ?? [],
+    prepNote: l.prepNote ?? '',
+    quantity: l.quantity,
+  }));
+}
 
 function lineSubtotal(items: CheckoutLineInput[]): {
   subtotalPaise: number;
@@ -254,6 +299,7 @@ export async function submitGuestQrOrder(
     qrSessionId?: string | null;
     orderType?: OrderType;
     packagingChargePaise?: number;
+    guestName?: string | null;
     discoveryState?: 'answered' | 'skipped' | 'unanswered';
     discoverySource?: string | null;
     discoveryLabelSnapshot?: string | null;
@@ -479,7 +525,8 @@ export async function submitGuestQrOrder(
       );
     }
 
-    const orderId = `hold-${randomUUID()}`;
+    const demoActive = isDemoModeEnabled();
+    const orderId = `${demoActive ? 'hold-demo-' : 'hold-'}${randomUUID()}`;
     const guestToken = deriveIdempotentGuestToken(orderId, idempotencyKey);
     const guestTokenHash = hashGuestToken(guestToken);
     const { subtotalPaise } = lineSubtotal(resolvedLines);
@@ -494,7 +541,7 @@ export async function submitGuestQrOrder(
       [businessDate],
     );
     const seq = Number(seqRes.rows[0]?.cnt ?? 0) + 1;
-    const orderNumber = `QR-${businessDate.replace(/-/g, '').slice(4)}-${String(seq).padStart(3, '0')}`;
+    const orderNumber = `${demoActive ? 'DEMO-QR-' : 'QR-'}${businessDate.replace(/-/g, '').slice(4)}-${String(seq).padStart(3, '0')}`;
     const renamedTableLabel =
       entryType === 'table' && qrCtx.validation.record?.tableLabel
         ? qrCtx.validation.record.tableLabel
@@ -508,6 +555,29 @@ export async function submitGuestQrOrder(
           : orderType === 'dine_in'
             ? 'QR Dine-in'
             : 'QR Takeaway';
+
+    const cleanGuestName =
+      typeof input.guestName === 'string' && input.guestName.trim()
+        ? input.guestName.trim().slice(0, 60)
+        : '';
+    const alertDraft: CustomerDraftInput & {
+      submitRequestHash: string;
+      processedAdditionKeys: string[];
+    } = {
+      ...(cleanGuestName ? { name: cleanGuestName } : {}),
+      submitRequestHash: reqHash,
+      processedAdditionKeys: [],
+      qrAlertPending: true,
+      qrAlertKind: 'new',
+      qrAlertEventId: `alert-${randomUUID()}`,
+      qrAlertCreatedAt: new Date().toISOString(),
+      qrAlertGuestName: cleanGuestName || null,
+      qrAlertTableLabel: ticketLabel,
+      qrAlertBatchLines: toAlertBatchLines(resolvedLines),
+    };
+    const guestSummaryNote = cleanGuestName
+      ? `${cleanGuestName} (${ticketLabel}) ordered`
+      : `New QR order · ${ticketLabel}`;
 
     const insertRes = await tx.query<{
       id: string;
@@ -560,14 +630,14 @@ export async function submitGuestQrOrder(
             businessDate,
             orderType,
             reqPackaging,
-            JSON.stringify({ submitRequestHash: reqHash, processedAdditionKeys: [] }),
+            JSON.stringify(alertDraft),
             JSON.stringify(resolvedLines),
             estimatedTotalPaise,
             orderNumber,
             idempotencyKey,
             guestTokenHash,
             JSON.stringify(insight),
-            `New QR order · ${ticketLabel}`,
+            guestSummaryNote,
             qrSessionId,
           ]
         : [
@@ -576,14 +646,14 @@ export async function submitGuestQrOrder(
             businessDate,
             orderType,
             reqPackaging,
-            JSON.stringify({ submitRequestHash: reqHash, processedAdditionKeys: [] }),
+            JSON.stringify(alertDraft),
             JSON.stringify(resolvedLines),
             estimatedTotalPaise,
             orderNumber,
             idempotencyKey,
             guestTokenHash,
             JSON.stringify(insight),
-            `New QR order · ${ticketLabel}`,
+            guestSummaryNote,
           ],
     );
 
@@ -663,6 +733,7 @@ export async function appendGuestOrderItems(
     orderId: string;
     guestToken: string;
     additionIdempotencyKey: string;
+    guestName?: string | null;
     items: PublicGuestOrderItemInput[];
   },
 ): Promise<{ order: PublicGuestOrderView; discountNotice: string | null }> {
@@ -804,9 +875,21 @@ export async function appendGuestOrderItems(
     const estimatedTotalPaise = Math.max(0, subtotalPaise - discountPaise) + packaging;
 
     const addedDesc = resolvedLines.map((l) => `${l.quantity}× ${l.itemName}`).join(', ');
+    const cleanGuestName =
+      typeof params.guestName === 'string' && params.guestName.trim()
+        ? params.guestName.trim().slice(0, 60)
+        : row.customer_draft?.name?.trim() || row.customer_draft?.qrAlertGuestName || '';
     const nextDraft = {
       ...(row.customer_draft ?? {}),
+      ...(cleanGuestName ? { name: cleanGuestName } : {}),
       processedAdditionKeys: [params.additionIdempotencyKey, ...processedKeys].slice(0, 20),
+      qrAlertPending: true,
+      qrAlertKind: 'added' as const,
+      qrAlertEventId: `alert-${randomUUID()}`,
+      qrAlertCreatedAt: new Date().toISOString(),
+      qrAlertGuestName: cleanGuestName || null,
+      qrAlertTableLabel: row.ticket_label,
+      qrAlertBatchLines: toAlertBatchLines(resolvedLines),
     };
 
     const updatedRes = await tx.query<{
@@ -1033,7 +1116,10 @@ export async function updateHeldOrderKitchenAndPrint(
       throw new SalesError('Order changed simultaneously. Reload Orders before continuing.', 409);
     }
 
-    const nextStatus = params.kitchenStatus ?? cur.kitchen_status;
+    const printedNow = !params.markPrintFailed && Array.isArray(params.printedLines);
+    const nextStatus =
+      params.kitchenStatus ??
+      (printedNow && cur.kitchen_status === 'placed' ? 'preparing' : cur.kitchen_status);
     const nextCancelReason =
       params.kitchenStatus === 'cancelled' ? params.cancelReason!.trim() : cur.cancel_reason;
 
@@ -1044,8 +1130,8 @@ export async function updateHeldOrderKitchenAndPrint(
 
     if (params.markPrintFailed) {
       nextUnprinted = true;
-    } else if (Array.isArray(params.printedLines)) {
-      nextPrintedLines = params.printedLines;
+    } else if (printedNow) {
+      nextPrintedLines = params.printedLines!;
       nextPrintCount += 1;
       nextUnprinted = false;
       clearNote = true;
@@ -1066,6 +1152,7 @@ export async function updateHeldOrderKitchenAndPrint(
          kot_print_count = $5,
          has_unprinted_changes = $6,
          last_guest_note = CASE WHEN $7 THEN '' ELSE last_guest_note END,
+         customer_draft = CASE WHEN $7 THEN COALESCE(customer_draft, '{}'::jsonb) || '{"qrAlertPending":false}'::jsonb ELSE customer_draft END,
          updated_at = GREATEST(clock_timestamp(), updated_at + interval '1 millisecond')
        WHERE id = $1
        RETURNING kitchen_status, cancel_reason, kot_printed_lines, kot_print_count, has_unprinted_changes, updated_at`,
@@ -1089,6 +1176,238 @@ export async function updateHeldOrderKitchenAndPrint(
       kotPrintedLines: Array.isArray(row.kot_printed_lines) ? row.kot_printed_lines : [],
       hasUnprintedChanges: Boolean(row.has_unprinted_changes),
       updatedAt: new Date(row.updated_at).toISOString(),
+    };
+  } catch (err) {
+    await tx.query('ROLLBACK').catch(() => undefined);
+    throw err;
+  } finally {
+    tx.release();
+  }
+}
+
+export async function listPendingQrOrderAlerts(
+  pool: Pool,
+): Promise<{ alerts: QrPendingAlertView[]; receiptSettings: ReceiptSettings }> {
+  const hasStage5 = await tableExists(pool, 'qr_discount_rules');
+  if (!hasStage5) {
+    return { alerts: [], receiptSettings: DEFAULT_RECEIPT_SETTINGS };
+  }
+
+  const res = await pool.query<{
+    id: string;
+    order_number: string | null;
+    ticket_label: string;
+    business_date: string;
+    order_type: OrderType;
+    packaging_charge_paise: string;
+    discount_type: 'flat' | 'percent';
+    discount_input: string;
+    customer_id: string | null;
+    customer_draft: CustomerDraftInput;
+    items_json: CheckoutLineInput[];
+    estimated_total_paise: string;
+    kitchen_status: KitchenStatus;
+    guest_insight: GuestInsightAttribution | null;
+    approved_customer_discount: ApprovedCustomerDiscount | null;
+    kot_printed_lines: KotLineSnapshot[];
+    kot_print_count: number;
+    last_guest_activity_at: string | null;
+    last_guest_note: string;
+    updated_at: string;
+    created_at: string;
+  }>(
+    `SELECT id, order_number, ticket_label, to_char(business_date, 'YYYY-MM-DD') AS business_date,
+            order_type, packaging_charge_paise, discount_type, discount_input,
+            customer_id, customer_draft, items_json, estimated_total_paise,
+            kitchen_status, guest_insight, approved_customer_discount,
+            kot_printed_lines, kot_print_count, last_guest_activity_at, last_guest_note,
+            updated_at, created_at
+     FROM sales_held_orders
+     WHERE order_source = 'qr'
+       AND kitchen_status <> 'cancelled'
+       AND (
+         COALESCE((customer_draft->>'qrAlertPending')::boolean, FALSE) = TRUE
+         OR (
+           customer_draft->>'qrAlertPending' IS NULL
+           AND kitchen_status = 'placed'
+           AND COALESCE(kot_print_count, 0) = 0
+         )
+       )
+     ORDER BY COALESCE(last_guest_activity_at, updated_at) ASC`,
+  );
+
+  if (res.rows.length === 0) {
+    return { alerts: [], receiptSettings: DEFAULT_RECEIPT_SETTINGS };
+  }
+
+  const { settings: receiptSettings } = await getReceiptSettings(pool);
+  const alerts: QrPendingAlertView[] = res.rows.map((h) => {
+    const items = Array.isArray(h.items_json) ? h.items_json : [];
+    const currentKotLines = toKotSnapshots(items);
+    const printedLines = Array.isArray(h.kot_printed_lines) ? h.kot_printed_lines : [];
+    const printCount = Number(h.kot_print_count ?? 0);
+    const kotDelta = computeKotDelta({
+      currentLines: currentKotLines,
+      printedLines,
+      kotPrintCount: printCount,
+    });
+
+    const draft = h.customer_draft ?? {};
+    const draftBatch = Array.isArray(draft.qrAlertBatchLines) && draft.qrAlertBatchLines.length > 0
+      ? draft.qrAlertBatchLines
+      : kotDelta.addedOrIncreasedLines.length > 0
+        ? kotDelta.addedOrIncreasedLines.map((l) => ({
+            itemName: l.itemName,
+            sizeLabel: l.sizeLabel,
+            summaryText: l.addons.map((a) => `+ ${a.name}`).join(', '),
+            prepNote: l.prepNote,
+            quantity: l.quantity,
+            unitPricePaise: 0,
+            lineTotalPaise: 0,
+          }))
+        : toAlertBatchLines(items);
+
+    const { subtotalPaise, regularSubtotalPaise } = lineSubtotal(items);
+    const packaging = h.order_type === 'takeaway' ? Number(h.packaging_charge_paise) : 0;
+    const discIn = Number(h.discount_input) || 0;
+    const totals = computeOrderTotals({
+      itemSubtotalPaise: subtotalPaise,
+      orderType: h.order_type,
+      packagingChargePaise: packaging,
+      discountType: h.discount_type,
+      discountInput: discIn,
+    });
+    const orderNumber = h.order_number || `#${h.id.slice(-6).toUpperCase()}`;
+    const guestName =
+      draft.qrAlertGuestName?.trim() ||
+      draft.name?.trim() ||
+      (h.guest_insight?.tableCode ? `Table ${h.guest_insight.tableCode} Guest` : 'QR Guest');
+
+    const billSnapshot: SalesBillView = {
+      id: h.id,
+      billNumber: orderNumber,
+      businessDate: h.business_date,
+      channel: 'walk_in',
+      customerId: h.customer_id,
+      customerName: draft.name?.trim() || null,
+      customerPhone: draft.phone?.trim() || null,
+      orderType: h.order_type,
+      subtotalPaise: totals.subtotalPaise,
+      regularSubtotalPaise,
+      discountType: h.discount_type,
+      discountInput: discIn,
+      discountPaise: totals.discountPaise,
+      packagingChargePaise: totals.packagingChargePaise,
+      paymentTender: 'cash',
+      cashReceivedPaise: null,
+      changePaise: null,
+      loyaltyPointsRedeemed: 0,
+      loyaltyDiscountPaise: 0,
+      orderSource: 'qr',
+      guestInsight: h.guest_insight,
+      approvedCustomerDiscount: h.approved_customer_discount,
+      totalPaise: Number(h.estimated_total_paise) || totals.beforeLoyaltyTotalPaise,
+      status: 'paid',
+      paidAt: h.last_guest_activity_at || h.updated_at,
+      refund: null,
+      items: items.map((l, idx) => {
+        const unit = l.agreedUnitPricePaise ?? l.expectedUnitPricePaise ?? 0;
+        const reg = Math.max(unit, l.regularUnitPricePaise ?? unit);
+        return {
+          id: `${h.id}-i-${idx}`,
+          menuItemId: l.itemId,
+          sizeId: l.sizeId ?? null,
+          itemName: l.itemName ?? 'Menu item',
+          sizeLabel: l.sizeLabel ?? null,
+          addons: l.addonsSnapshot ?? [],
+          comboComponents: l.comboComponentsSnapshot ?? [],
+          prepNote: l.prepNote ?? '',
+          quantity: l.quantity,
+          unitPricePaise: unit,
+          regularUnitPricePaise: reg,
+          lineTotalPaise: unit * l.quantity,
+        };
+      }),
+    };
+
+    return {
+      heldOrderId: h.id,
+      heldVersion: new Date(h.updated_at).toISOString(),
+      orderNumber,
+      ticketLabel: h.ticket_label,
+      tableCode: h.guest_insight?.tableCode ?? null,
+      orderType: h.order_type,
+      kitchenStatus: h.kitchen_status,
+      guestName,
+      alertKind: draft.qrAlertKind === 'added' || printCount > 0 ? 'added' : 'new',
+      alertEventId: draft.qrAlertEventId || `${h.id}:${new Date(h.updated_at).toISOString()}`,
+      alertCreatedAt: draft.qrAlertCreatedAt || h.last_guest_activity_at || h.updated_at,
+      batchItems: draftBatch,
+      batchTotalPaise: draftBatch.reduce((s, x) => s + x.lineTotalPaise, 0),
+      fullItemsCount: items.reduce((s, l) => s + l.quantity, 0),
+      estimatedTotalPaise: Number(h.estimated_total_paise) || totals.beforeLoyaltyTotalPaise,
+      kotPrintCount: printCount,
+      kotDelta,
+      currentKotLines,
+      lastGuestNote: h.last_guest_note ?? '',
+      billSnapshot,
+    };
+  });
+
+  return { alerts, receiptSettings };
+}
+
+export async function acceptQrOrderAlert(
+  pool: Pool,
+  heldOrderId: string,
+  expectedEventId?: string,
+): Promise<{ ok: true; updatedAt: string; kitchenStatus: KitchenStatus }> {
+  const tx = await pool.connect();
+  try {
+    await tx.query('BEGIN');
+    await tx.query('SELECT pg_advisory_xact_lock(hashtext($1))', [heldOrderId]);
+
+    const heldRes = await tx.query<{
+      kitchen_status: KitchenStatus;
+      customer_draft: CustomerDraftInput;
+      updated_at: string;
+    }>(
+      `SELECT kitchen_status, customer_draft, updated_at
+       FROM sales_held_orders WHERE id = $1 FOR UPDATE`,
+      [heldOrderId],
+    );
+    const cur = heldRes.rows[0];
+    if (!cur) {
+      throw new SalesError('Order was already closed or removed.', 404);
+    }
+
+    const curEventId =
+      cur.customer_draft?.qrAlertEventId ||
+      `${heldOrderId}:${new Date(cur.updated_at).toISOString()}`;
+    if (expectedEventId && cur.customer_draft?.qrAlertPending && curEventId !== expectedEventId) {
+      throw new SalesError(
+        'Customer just added more items — review the updated order items before accepting.',
+        409,
+      );
+    }
+
+    const nextStatus: KitchenStatus =
+      cur.kitchen_status === 'placed' ? 'preparing' : cur.kitchen_status;
+    const upd = await tx.query<{ kitchen_status: KitchenStatus; updated_at: string }>(
+      `UPDATE sales_held_orders SET
+         kitchen_status = $2,
+         customer_draft = COALESCE(customer_draft, '{}'::jsonb) || '{"qrAlertPending":false}'::jsonb,
+         updated_at = GREATEST(clock_timestamp(), updated_at + interval '1 millisecond')
+       WHERE id = $1
+       RETURNING kitchen_status, updated_at`,
+      [heldOrderId, nextStatus],
+    );
+
+    await tx.query('COMMIT');
+    return {
+      ok: true,
+      kitchenStatus: upd.rows[0].kitchen_status,
+      updatedAt: new Date(upd.rows[0].updated_at).toISOString(),
     };
   } catch (err) {
     await tx.query('ROLLBACK').catch(() => undefined);

@@ -1,8 +1,11 @@
 import { Router } from 'express';
 import { requireOwner } from '../../auth/routes';
 import { getPostgresPool } from '../../database';
+import { isDemoModeEnabled } from '../demo/service';
 import {
+  acceptQrOrderAlert,
   applyHeldOrderCustomerDiscount,
+  listPendingQrOrderAlerts,
   updateHeldOrderKitchenAndPrint,
 } from './qrOrderService';
 import {
@@ -67,6 +70,19 @@ export function createSalesRouter(): Router {
     const dateParam = typeof req.query.date === 'string' ? req.query.date : undefined;
     const payload = await getSalesWorkspace(getPostgresPool(), dateParam);
     res.json(payload);
+  });
+
+  router.get('/qr-alerts', async (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const pool = getPostgresPool();
+    const demoMode = isDemoModeEnabled();
+    if (!pool) return res.json({ alerts: [], receiptSettings: null, demoMode });
+    try {
+      const payload = await listPendingQrOrderAlerts(pool);
+      return res.json({ ...payload, demoMode });
+    } catch {
+      return res.status(500).json({ error: 'Could not check QR order alerts.' });
+    }
   });
 
   router.get('/history', async (req, res) => {
@@ -138,6 +154,24 @@ export function createSalesRouter(): Router {
     if (!(await deleteHeldOrder(pool, req.params.id, version)))
       return res.status(409).json({ error: 'Order changed or is no longer active. Refresh Orders.' });
     res.json({ ok: true });
+  });
+
+  router.post('/held/:id/accept-alert', async (req, res) => {
+    const pool = getPostgresPool();
+    if (!pool) return res.status(503).json({ error: 'Database unavailable.' });
+    try {
+      const result = await acceptQrOrderAlert(
+        pool,
+        req.params.id,
+        typeof req.body?.alertEventId === 'string' ? req.body.alertEventId : undefined,
+      );
+      res.json(result);
+    } catch (err) {
+      if (err instanceof SalesError) {
+        return res.status(err.statusCode).json({ error: err.message });
+      }
+      res.status(500).json({ error: err instanceof Error ? err.message : 'Could not accept order alert.' });
+    }
   });
 
   router.post('/held/:id/discount', async (req, res) => {

@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useState, useRef, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
+import QrOrderAlertCenter, { type QrAudioIndicatorState } from '@/components/QrOrderAlertCenter';
 import { APP_NAV, type NavGroup } from '@/lib/nav';
 
 export const NAV_ICONS: Record<string, string> = {
@@ -44,6 +45,12 @@ export default function AppShell({
 }) {
   const router = useRouter();
   const [signingOut, setSigningOut] = useState(false);
+  const [qrAlertState, setQrAlertState] = useState<QrAudioIndicatorState>({
+    unlocked: false,
+    blocked: false,
+    pendingCount: 0,
+    demoMode: false,
+  });
 
   async function handleLogout() {
     setSigningOut(true);
@@ -187,9 +194,46 @@ export default function AppShell({
             <h1>{title}</h1>
             <p>{subtitle}</p>
           </div>
-          <div className="topbar-controls">{controls}</div>
+          <div className="topbar-controls">
+            {qrAlertState.demoMode && (
+              <span
+                className="status-pill pill-warn"
+                style={{ fontSize: '0.72rem', fontWeight: 800 }}
+                title="Running with sample cafe data (DEMO_MODE=true in .env)"
+              >
+                DEMO MODE
+              </span>
+            )}
+            <button
+              type="button"
+              className={qrAlertState.blocked ? 'btn-danger' : qrAlertState.unlocked ? 'status-pill pill-ok' : 'link-btn'}
+              style={{
+                minHeight: 30,
+                padding: '3px 10px',
+                fontSize: '0.74rem',
+                borderRadius: 999,
+                cursor: 'pointer',
+              }}
+              onClick={() => window.dispatchEvent(new Event('fillings:unlock-qr-audio'))}
+              title={
+                qrAlertState.unlocked
+                  ? 'Radar alarm audio ready for incoming QR orders'
+                  : 'Click once to arm continuous Radar sound for incoming QR orders'
+              }
+            >
+              {qrAlertState.blocked
+                ? 'Enable QR Alarm Sound'
+                : qrAlertState.unlocked
+                  ? 'QR Alarm Ready'
+                  : 'Arm QR Sound'}
+            </button>
+            {controls}
+          </div>
         </header>
-        <main className="page-content">{children}</main>
+        <main className="page-content">
+          {children}
+          <QrOrderAlertCenter activePath={activePath} onAudioStateChange={setQrAlertState} />
+        </main>
       </div>
 
       <nav className="mobile-bottom-bar no-print" aria-label="Quick navigation">

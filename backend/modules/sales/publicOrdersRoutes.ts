@@ -107,6 +107,7 @@ export function createPublicOrdersRouter(): Router {
           typeof req.body?.additionIdempotencyKey === 'string'
             ? req.body.additionIdempotencyKey
             : '',
+        guestName: typeof req.body?.guestName === 'string' ? req.body.guestName : null,
         items: Array.isArray(req.body?.items) ? req.body.items : [],
       });
       return res.json({

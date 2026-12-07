@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { getPostgresPool } from '../../database';
+import { isDemoModeEnabled } from '../demo/service';
 import { buildPublicQrCatalog } from './qrCatalog';
 import { getPublicQrCheckoutConfig } from '../qrCheckout/service';
 import {
@@ -29,6 +30,7 @@ export function createPublicMenuRouter(): Router {
     if (menu.databaseStatus === 'unavailable' || !menu.migrationApplied) {
       return res.json({
         source: 'demo_fallback',
+        demoMode: isDemoModeEnabled(),
         generatedAt: new Date().toISOString(),
         activeFestival: null,
         offers: [],
@@ -41,6 +43,7 @@ export function createPublicMenuRouter(): Router {
     }
     return res.json({
       ...buildPublicQrCatalog(menu),
+      demoMode: isDemoModeEnabled(),
       checkoutQuestions,
       orderingAvailability: qrCtx.availability,
       qrValidation: qrCtx.validation,

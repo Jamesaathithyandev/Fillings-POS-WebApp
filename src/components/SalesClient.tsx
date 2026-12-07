@@ -66,9 +66,11 @@ function normalize10Digits(raw: string): string {
 export default function SalesClient({
   initialData,
   initialTab = 'new',
+  initialOpenOrderId,
 }: {
   initialData: SalesWorkspacePayload;
   initialTab?: CounterTab;
+  initialOpenOrderId?: string;
 }) {
   const [sample, setSample] = useState(
     !initialData.menuItems.length && !initialData.heldOrders.length && !initialData.bills.length,
@@ -78,6 +80,7 @@ export default function SalesClient({
       key={String(sample)}
       sample={sample}
       initialTab={initialTab}
+      initialOpenOrderId={initialOpenOrderId}
       switchMode={() => setSample(!sample)}
       initialData={sample ? sampleWorkspace(initialData) : initialData}
     />
@@ -88,11 +91,13 @@ function Counter({
   initialData,
   sample,
   initialTab = 'new',
+  initialOpenOrderId,
   switchMode,
 }: {
   initialData: SalesWorkspacePayload;
   sample: boolean;
   initialTab?: CounterTab;
+  initialOpenOrderId?: string;
   switchMode: () => void;
 }) {
   const { options, scope } = usePackaging();
@@ -463,13 +468,39 @@ function Counter({
       if (document.visibilityState !== 'visible' || busy) return;
       void refreshWorkspace(businessDate);
     };
+    const onQrUpdated = () => {
+      void refreshWorkspace(businessDate);
+    };
+    const onOpenHeld = async (evt: Event) => {
+      const heldId = (evt as CustomEvent<{ heldOrderId?: string }>).detail?.heldOrderId;
+      if (!heldId) return;
+      const latest = await refreshWorkspace(businessDate);
+      const found = (latest?.heldOrders ?? data.heldOrders).find((h) => h.id === heldId);
+      if (found) {
+        await handleResumeHeld(found, cart.length === 0);
+      }
+    };
     const timer = window.setInterval(poll, 4000);
     window.addEventListener('focus', poll);
+    window.addEventListener('fillings:qr-orders-updated', onQrUpdated);
+    window.addEventListener('fillings:open-held-order', onOpenHeld);
     return () => {
       window.clearInterval(timer);
       window.removeEventListener('focus', poll);
+      window.removeEventListener('fillings:qr-orders-updated', onQrUpdated);
+      window.removeEventListener('fillings:open-held-order', onOpenHeld);
     };
-  }, [sample, businessDate, busy]);
+  }, [sample, businessDate, busy, cart.length]);
+
+  const openedInitialRef = useRef(false);
+  useEffect(() => {
+    if (sample || !initialOpenOrderId || openedInitialRef.current) return;
+    const target = initialData.heldOrders.find((h) => h.id === initialOpenOrderId);
+    if (target) {
+      openedInitialRef.current = true;
+      void handleResumeHeld(target, true);
+    }
+  }, [sample, initialOpenOrderId, initialData.heldOrders]);
 
   function snapshot(id: string, number: string): SalesBillView {
     const activeHeld = data.heldOrders.find((h) => h.id === id);
@@ -670,6 +701,7 @@ function Counter({
             : `Saved bill ${body.bill.billNumber}.`,
         );
         setReceiptBill(body.bill);
+        window.dispatchEvent(new Event('fillings:qr-orders-updated'));
         await refreshWorkspace();
       }
     } catch {
@@ -805,6 +837,7 @@ function Counter({
         setActiveHeldId(held.id);
         setHeldVersion(finalVersion);
         setStaleChanges([]);
+        window.dispatchEvent(new Event('fillings:qr-orders-updated'));
         setPrintJob({
           both: print === 'both',
           updated: (held.kotPrintCount ?? 0) > 0,
@@ -1044,6 +1077,7 @@ function Counter({
       };
       if (!res.ok) throw new Error(body.error || 'Could not update kitchen status.');
       if (body.updatedAt) setHeldVersion(body.updatedAt);
+      window.dispatchEvent(new Event('fillings:qr-orders-updated'));
       await refreshWorkspace();
       setStatusMsg(`Order marked ${nextStatus}.`);
     } catch (err) {
@@ -1533,7 +1567,7 @@ function Counter({
                   <h2 className="panel-title">Current order</h2>
                   <p className="panel-sub">
                     {activeHeldId
-                      ? 'Active · #' + activeHeldId.slice(-6).toUpperCase()
+                      ? `${ticketLabel || 'Active tab'} · #${activeHeldId.slice(-6).toUpperCase()} · Active & open`
                       : `${totalItemCount} item(s) in order`}
                   </p>
                 </div>

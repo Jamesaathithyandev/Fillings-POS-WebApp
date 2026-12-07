@@ -308,6 +308,7 @@ export interface PublicQrMenuItem {
 
 export interface PublicQrCatalog {
   source: 'database' | 'demo_fallback';
+  demoMode?: boolean;
   generatedAt: string;
   previewAsOfIst?: string | null;
   activeFestival: PublicQrFestival | null;

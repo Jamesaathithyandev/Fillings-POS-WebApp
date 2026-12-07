@@ -1,4 +1,5 @@
 import { Pool } from 'pg';
+import { ensureDemoModeSynced } from './modules/demo/service';
 
 export const SUPABASE_DB_QUOTA_BYTES = 500 * 1024 * 1024; // 500 MB
 export const SUPABASE_FILE_QUOTA_BYTES = 1024 * 1024 * 1024; // 1 GB
@@ -22,6 +23,16 @@ export function getPostgresPool(): Pool | null {
     });
   }
   return sharedPool;
+}
+
+export async function getSyncedPostgresPool(): Promise<Pool | null> {
+  const pool = getPostgresPool();
+  if (pool) {
+    await ensureDemoModeSynced(pool).catch((err) => {
+      console.error('Demo mode sync failed:', err instanceof Error ? err.message : err);
+    });
+  }
+  return pool;
 }
 
 export async function closePostgresPool(): Promise<void> {
