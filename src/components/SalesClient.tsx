@@ -166,6 +166,15 @@ function Counter({
   const [refundReason, setRefundReason] = useState('');
   const [refundUpiConfirmed, setRefundUpiConfirmed] = useState(false);
   const refundDialogRef = useRef<HTMLDialogElement | null>(null);
+  const [confirmPrompt, setConfirmPrompt] = useState<{
+    title: string;
+    message: string;
+    details?: string[];
+    confirmLabel: string;
+    danger?: boolean;
+    onConfirm: () => void;
+  } | null>(null);
+  const confirmDialogRef = useRef<HTMLDialogElement | null>(null);
 
   useEffect(() => {
     const dlg = receiptDialogRef.current;
@@ -181,6 +190,13 @@ function Counter({
     if (refundTarget && !dlg.open) dlg.showModal();
     else if (!refundTarget && dlg.open) dlg.close();
   }, [refundTarget]);
+
+  useEffect(() => {
+    const dlg = confirmDialogRef.current;
+    if (!dlg) return;
+    if (confirmPrompt && !dlg.open) dlg.showModal();
+    else if (!confirmPrompt && dlg.open) dlg.close();
+  }, [confirmPrompt]);
 
   const [sampleReady, setSampleReady] = useState(false);
   const demoKey = 'fillings.counter.sample.v1';
@@ -555,7 +571,7 @@ function Counter({
     };
   }
 
-  function validateOrder() {
+  function validateOrder(skipStaleCheck = false, onStaleConfirmed?: () => void) {
     if (busy || !cart.length) return false;
     if (
       !Number.isFinite(rawDiscInput) ||
@@ -581,13 +597,23 @@ function Counter({
       setErrorMsg('Remove or replace unavailable items before saving.');
       return false;
     }
-    if (staleChanges.length && !window.confirm('Menu details changed. Have you reviewed the updated order?'))
+    if (staleChanges.length && !skipStaleCheck) {
+      setConfirmPrompt({
+        title: 'Menu details changed',
+        message: 'Menu items or prices changed while this order was open. Confirm you reviewed the updated order?',
+        details: staleChanges,
+        confirmLabel: 'Confirm & Continue',
+        onConfirm: () => {
+          onStaleConfirmed?.();
+        },
+      });
       return false;
+    }
     return true;
   }
 
-  async function submitCheckout() {
-    if (!validateOrder()) return;
+  async function submitCheckout(skipConfirm = false, skipStaleCheck = false) {
+    if (!validateOrder(skipStaleCheck, () => void submitCheckout(false, true))) return;
     if (
       tender === 'cash' &&
       (!Number.isSafeInteger(cashReceivedPaise) || cashReceivedPaise < payableTotalPaise)
@@ -595,12 +621,22 @@ function Counter({
       setErrorMsg('Cash received must cover the amount due.');
       return;
     }
-    if (
-      !window.confirm(
-        `Close this ${sample ? 'sample ' : ''}order and record ${formatInr(payableTotalPaise)} by ${tender.toUpperCase()}? It cannot be edited after payment.`,
-      )
-    )
+    if (!skipConfirm) {
+      setConfirmPrompt({
+        title: `Confirm Payment & Close ${sample ? 'Sample ' : ''}Order`,
+        message: `Do you want to confirm closing ${ticketLabel || (activeHeldId ? 'this active order' : 'this order')} and record ${formatInr(payableTotalPaise)} by ${tender.toUpperCase()}?`,
+        details: [
+          `${totalItemCount} item(s) · Amount due: ${formatInr(payableTotalPaise)}`,
+          tender === 'cash'
+            ? `Cash received: ${formatInr(cashReceivedPaise)} · Change due: ${formatInr(changePaise)}`
+            : 'UPI payment confirmed at counter',
+          'Once closed, this order cannot be edited.',
+        ],
+        confirmLabel: `Confirm & Pay ${formatInr(payableTotalPaise)}`,
+        onConfirm: () => void submitCheckout(true, true),
+      });
       return;
+    }
     if (sample) {
       const bill = snapshot(
         activeHeldId ?? idempotencyKey,
@@ -711,8 +747,8 @@ function Counter({
     }
   }
 
-  async function saveOrder(print?: 'kot' | 'both') {
-    if (!validateOrder()) return;
+  async function saveOrder(print?: 'kot' | 'both', skipStaleCheck = false) {
+    if (!validateOrder(skipStaleCheck, () => void saveOrder(print, true))) return;
     if (redeemPoints > 0) {
       setErrorMsg('Apply loyalty points at payment. Clear redemption to save or print an unpaid order.');
       return;
@@ -860,11 +896,16 @@ function Counter({
   }
 
   async function handleResumeHeld(held: HeldOrderView, skipConfirm = false) {
-    if (
-      busy ||
-      (!skipConfirm && cart.length && !window.confirm('Open the saved order and replace unsaved counter changes?'))
-    )
+    if (busy) return;
+    if (!skipConfirm && cart.length) {
+      setConfirmPrompt({
+        title: 'Replace unsaved counter order?',
+        message: `Open "${held.ticketLabel}" and replace your unsaved items currently on the counter?`,
+        confirmLabel: 'Open Saved Order',
+        onConfirm: () => void handleResumeHeld(held, true),
+      });
       return;
+    }
     setBusy(true);
     setErrorMsg(null);
     setStaleChanges([]);
@@ -1087,14 +1128,18 @@ function Counter({
     }
   }
 
-  async function handleDiscardHeld(h: HeldOrderView) {
-    if (
-      busy ||
-      !window.confirm(
-        `Delete unpaid order ${h.ticketLabel} #${h.id.slice(-6).toUpperCase()}? This cannot be undone. Notify the kitchen if already printed.`,
-      )
-    )
+  async function handleDiscardHeld(h: HeldOrderView, skipConfirm = false) {
+    if (busy) return;
+    if (!skipConfirm) {
+      setConfirmPrompt({
+        title: `Delete ${h.ticketLabel}?`,
+        message: `Delete unpaid order ${h.ticketLabel} #${h.id.slice(-6).toUpperCase()}? This cannot be undone. Notify the kitchen if a KOT was already printed.`,
+        confirmLabel: 'Delete Order',
+        danger: true,
+        onConfirm: () => void handleDiscardHeld(h, true),
+      });
       return;
+    }
     setBusy(true);
     setErrorMsg(null);
     try {
@@ -1114,8 +1159,17 @@ function Counter({
     }
   }
 
-  async function handleDayStatus(nextStatus: WalkInDayStatus) {
-    if (sample || !window.confirm('Update the register status for ' + businessDate + '?')) return;
+  async function handleDayStatus(nextStatus: WalkInDayStatus, skipConfirm = false) {
+    if (sample) return;
+    if (!skipConfirm) {
+      setConfirmPrompt({
+        title: `Confirm ${nextStatus === 'closed' ? 'Close Day' : 'Confirmed ₹0'}`,
+        message: `Update the counter register status for ${businessDate} to "${nextStatus.replace('_', ' ')}"?`,
+        confirmLabel: 'Confirm Status',
+        onConfirm: () => void handleDayStatus(nextStatus, true),
+      });
+      return;
+    }
     setBusy(true);
     setErrorMsg(null);
     try {
@@ -1219,7 +1273,17 @@ function Counter({
             className="link-btn"
             disabled={busy}
             onClick={() => {
-              if (!cart.length || window.confirm('Switch counters and clear the unsaved cart?')) switchMode();
+              if (!cart.length) {
+                switchMode();
+                return;
+              }
+              setConfirmPrompt({
+                title: 'Switch counter mode?',
+                message: 'Switching between live and sample counter will clear your unsaved cart.',
+                confirmLabel: 'Switch Counter',
+                danger: true,
+                onConfirm: () => switchMode(),
+              });
             }}
           >
             {sample ? 'Use live counter' : 'Try sample counter'}
@@ -1588,11 +1652,17 @@ function Counter({
                       className="btn-danger"
                       style={{ minHeight: 32, padding: '4px 10px', fontSize: '0.76rem' }}
                       onClick={() => {
-                        if (
-                          !cart.length ||
-                          window.confirm('Clear this counter draft? Saved active orders stay in Orders.')
-                        )
+                        if (!cart.length) {
                           resetOrder();
+                          return;
+                        }
+                        setConfirmPrompt({
+                          title: 'Clear counter draft?',
+                          message: 'Clear the items currently shown on the counter? Any saved open orders stay active in Orders.',
+                          confirmLabel: 'Clear Draft',
+                          danger: true,
+                          onConfirm: () => resetOrder(),
+                        });
                       }}
                     >
                       Clear
@@ -2630,6 +2700,78 @@ function Counter({
             </>
           )}
         </div>
+      </dialog>
+
+      {/* Custom In-App Confirmation Dialog */}
+      <dialog
+        ref={confirmDialogRef}
+        className="detail-dialog no-print"
+        aria-labelledby="sales-confirm-title"
+        onClose={() => setConfirmPrompt(null)}
+        onClick={(e) => {
+          if (e.target === confirmDialogRef.current) setConfirmPrompt(null);
+        }}
+        style={{ maxWidth: 440 }}
+      >
+        {confirmPrompt && (
+          <>
+            <div className="dialog-head">
+              <h1 id="sales-confirm-title">{confirmPrompt.title}</h1>
+              <button type="button" className="link-btn" onClick={() => setConfirmPrompt(null)}>
+                Cancel
+              </button>
+            </div>
+            <div className="dialog-body" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+              <p style={{ margin: 0, fontSize: '0.94rem', lineHeight: 1.45, color: 'var(--ink)' }}>
+                {confirmPrompt.message}
+              </p>
+              {confirmPrompt.details && confirmPrompt.details.length > 0 && (
+                <div
+                  style={{
+                    background: 'var(--surface-muted)',
+                    border: '1px solid var(--border)',
+                    borderRadius: 10,
+                    padding: '10px 12px',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 4,
+                    fontSize: '0.84rem',
+                    color: 'var(--ink-secondary)',
+                  }}
+                >
+                  {confirmPrompt.details.map((line, i) => (
+                    <div key={i} style={{ fontWeight: i === 0 ? 700 : 500 }}>
+                      {line}
+                    </div>
+                  ))}
+                </div>
+              )}
+              <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 4 }}>
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  style={{ minHeight: 40 }}
+                  onClick={() => setConfirmPrompt(null)}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  className={confirmPrompt.danger ? 'btn-danger' : 'btn-primary'}
+                  style={{ minHeight: 40, fontWeight: 700 }}
+                  disabled={busy}
+                  onClick={() => {
+                    const action = confirmPrompt.onConfirm;
+                    setConfirmPrompt(null);
+                    action();
+                  }}
+                >
+                  {confirmPrompt.confirmLabel}
+                </button>
+              </div>
+            </div>
+          </>
+        )}
       </dialog>
     </AppShell>
   );
