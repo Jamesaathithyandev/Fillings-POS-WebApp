@@ -1,0 +1,130 @@
+import { Router } from 'express';
+import { getPostgresPool } from '../../database';
+import {
+  buildUpdatedGuestCookieHeader,
+  parseAuthorizedGuestOrders,
+} from './guestSession';
+import {
+  appendGuestOrderItems,
+  loadAuthorizedGuestOrder,
+  submitGuestQrOrder,
+} from './qrOrderService';
+import { SalesError } from './service';
+
+export function createPublicOrdersRouter(): Router {
+  const router = Router();
+
+  // Retrieve the caller's own active/closed QR order via signed httpOnly cookie only.
+  // A table code or order number alone grants ZERO access.
+  router.get('/active', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const pool = getPostgresPool();
+    if (!pool) return res.json({ order: null });
+
+    const entries = parseAuthorizedGuestOrders(req.headers.cookie);
+    if (entries.length === 0) return res.json({ order: null });
+
+    const preferredId = typeof req.query.orderId === 'string' ? req.query.orderId : undefined;
+    try {
+      const order = await loadAuthorizedGuestOrder(pool, entries, preferredId);
+      return res.json({ order });
+    } catch {
+      return res.json({ order: null });
+    }
+  });
+
+  // Private fetch for a specific order: rejected unless signed httpOnly cookie owns it
+  router.get('/:id', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const pool = getPostgresPool();
+    if (!pool) return res.status(503).json({ error: 'Database unavailable.' });
+
+    const entries = parseAuthorizedGuestOrders(req.headers.cookie);
+    const owns = entries.some((e) => e.orderId === req.params.id);
+    if (!owns) {
+      return res.status(403).json({ error: 'Order access requires the originating guest session.' });
+    }
+
+    const order = await loadAuthorizedGuestOrder(pool, entries, req.params.id);
+    if (!order) {
+      return res.status(403).json({ error: 'Order unavailable for this session.' });
+    }
+    return res.json({ order });
+  });
+
+  // Submit initial QR order directly to Counter (sales_held_orders)
+  router.post('/', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const pool = getPostgresPool();
+    if (!pool) return res.status(503).json({ error: 'Counter connection unavailable.' });
+
+    const existingEntries = parseAuthorizedGuestOrders(req.headers.cookie);
+    try {
+      const result = await submitGuestQrOrder(pool, req.body ?? {}, existingEntries);
+      if (result.guestToken) {
+        res.setHeader(
+          'Set-Cookie',
+          buildUpdatedGuestCookieHeader(existingEntries, {
+            orderId: result.order.orderId,
+            token: result.guestToken,
+          }),
+        );
+      }
+      return res.status(result.idempotentReplay ? 200 : 201).json({
+        ok: true,
+        order: result.order,
+        idempotentReplay: result.idempotentReplay,
+      });
+    } catch (err) {
+      if (err instanceof SalesError) {
+        return res.status(err.statusCode).json({
+          error: err.message,
+          code: err.code,
+          changes: err.changes,
+        });
+      }
+      return res.status(500).json({ error: 'Could not send order to counter.' });
+    }
+  });
+
+  // Add more items onto the guest's existing unpaid QR bill
+  router.post('/:id/items', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const pool = getPostgresPool();
+    if (!pool) return res.status(503).json({ error: 'Counter connection unavailable.' });
+
+    const entries = parseAuthorizedGuestOrders(req.headers.cookie);
+    const entry = entries.find((e) => e.orderId === req.params.id);
+    if (!entry) {
+      return res.status(403).json({ error: 'Order access requires the originating guest session.' });
+    }
+
+    try {
+      const result = await appendGuestOrderItems(pool, {
+        orderId: req.params.id,
+        guestToken: entry.token,
+        additionIdempotencyKey:
+          typeof req.body?.additionIdempotencyKey === 'string'
+            ? req.body.additionIdempotencyKey
+            : '',
+        items: Array.isArray(req.body?.items) ? req.body.items : [],
+      });
+      return res.json({
+        ok: true,
+        order: result.order,
+        discountNotice: result.discountNotice,
+      });
+    } catch (err) {
+      if (err instanceof SalesError) {
+        return res.status(err.statusCode).json({
+          error: err.message,
+          code: err.code,
+          changes: err.changes,
+        });
+      }
+      return res.status(500).json({ error: 'Could not add items to active order.' });
+    }
+  });
+
+  return router;
+}

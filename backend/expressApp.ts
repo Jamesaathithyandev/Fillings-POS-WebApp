@@ -2,7 +2,9 @@ import express, { type Express } from 'express';
 import { createAuthRouter } from './auth/routes';
 import { createDashboardRouter } from './modules/dashboard/routes';
 import { createMenuRouter } from './modules/menu/routes';
+import { createPublicMenuRouter } from './modules/menu/publicRoutes';
 import { createSalesRouter } from './modules/sales/routes';
+import { createPublicOrdersRouter } from './modules/sales/publicOrdersRoutes';
 import { createDeliveryRouter } from './modules/delivery/routes';
 import { createCustomersRouter } from './modules/customers/routes';
 import { createExpensesRouter } from './modules/expenses/routes';
@@ -26,6 +28,8 @@ export function createApiApp(): Express {
   app.use('/api/auth', createAuthRouter());
   app.use('/api/dashboard', createDashboardRouter());
   app.use('/api/menu', createMenuRouter());
+  app.use('/api/public/menu', createPublicMenuRouter());
+  app.use('/api/public/orders', createPublicOrdersRouter());
   app.use('/api/sales', createSalesRouter());
   app.use('/api/delivery', createDeliveryRouter());
   app.use('/api/customers', createCustomersRouter());

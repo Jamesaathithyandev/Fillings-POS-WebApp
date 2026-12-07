@@ -1,6 +1,15 @@
 import type { LoyaltySettings } from '../loyalty/types';
 import type { MenuAddon, MenuCategory, MenuItemView } from '../menu/types';
+import type { GuestInsightAttribution } from '../qrCheckout/types';
+import type { MascotSuggestionMeta } from '../qrManagement/types';
 import type { ReceiptSettings } from '../receipt/types';
+import type {
+  ApprovedCustomerDiscount,
+  EligibleDiscountEvaluation,
+  KitchenStatus,
+  KotLineSnapshot,
+  QrDiscountRule,
+} from './qrIntegration';
 
 export type PaymentTender = 'cash' | 'upi';
 export type BillStatus = 'paid' | 'refunded';
@@ -31,6 +40,7 @@ export interface SalesBillItemView {
   prepNote: string;
   quantity: number;
   unitPricePaise: number;
+  regularUnitPricePaise?: number;
   lineTotalPaise: number;
 }
 
@@ -66,6 +76,10 @@ export interface SalesBillView {
   totalPaise: number;
   status: BillStatus;
   paidAt: string;
+  regularSubtotalPaise?: number;
+  orderSource?: 'counter' | 'qr';
+  guestInsight?: GuestInsightAttribution | null;
+  approvedCustomerDiscount?: ApprovedCustomerDiscount | null;
   items: SalesBillItemView[];
   refund: SalesRefundView | null;
 }
@@ -74,10 +88,20 @@ export interface CheckoutLineInput {
   itemName?: string;
   itemId: string;
   sizeId: string | null;
+  sizeLabel?: string | null;
   addonIds: string[];
+  addonsSnapshot?: SalesAddonSnapshot[];
+  slotChoiceIds?: Record<string, string>;
+  comboComponentsSnapshot?: SalesComboSnapshot[];
   quantity: number;
   prepNote?: string;
   expectedUnitPricePaise?: number;
+  agreedUnitPricePaise?: number;
+  regularUnitPricePaise?: number;
+  summaryText?: string;
+  offerId?: string | null;
+  offerHeadline?: string | null;
+  mascotMeta?: MascotSuggestionMeta | null;
 }
 
 export interface CustomerDraftInput {
@@ -118,6 +142,18 @@ export interface HeldOrderView {
   customerDraft: CustomerDraftInput;
   items: CheckoutLineInput[];
   estimatedTotalPaise: number;
+  orderSource?: 'counter' | 'qr';
+  orderNumber?: string | null;
+  kitchenStatus?: KitchenStatus;
+  cancelReason?: string;
+  guestInsight?: GuestInsightAttribution | null;
+  approvedCustomerDiscount?: ApprovedCustomerDiscount | null;
+  kotPrintedLines?: KotLineSnapshot[];
+  kotPrintCount?: number;
+  hasUnprintedChanges?: boolean;
+  lastGuestActivityAt?: string | null;
+  lastGuestNote?: string;
+  eligibleDiscounts?: EligibleDiscountEvaluation[];
   createdAt: string;
   updatedAt: string;
 }
@@ -126,6 +162,7 @@ export interface SalesWorkspacePayload {
   databaseStatus: 'connected' | 'unavailable';
   migrationApplied: boolean;
   v2MigrationApplied: boolean;
+  stage5MigrationApplied?: boolean;
   businessDate: string;
   dayStatus: WalkInDayStatus;
   customersAvailable: boolean;
@@ -136,5 +173,6 @@ export interface SalesWorkspacePayload {
   menuItems: MenuItemView[];
   bills: SalesBillView[];
   heldOrders: HeldOrderView[];
+  qrDiscountRules?: QrDiscountRule[];
   note?: string;
 }

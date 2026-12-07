@@ -8,9 +8,10 @@ async function runMigrations(): Promise<void> {
     throw new Error('DIRECT_URL is required to run database migrations.');
   }
 
+  const isLocal = directUrl.includes('localhost') || directUrl.includes('127.0.0.1');
   const pool = new Pool({
     connectionString: directUrl,
-    ssl: { rejectUnauthorized: false },
+    ssl: isLocal ? false : { rejectUnauthorized: false },
     max: 1,
   });
 

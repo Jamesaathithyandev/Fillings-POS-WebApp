@@ -2,6 +2,10 @@ import { Router } from 'express';
 import { requireOwner } from '../../auth/routes';
 import { getPostgresPool } from '../../database';
 import {
+  applyHeldOrderCustomerDiscount,
+  updateHeldOrderKitchenAndPrint,
+} from './qrOrderService';
+import {
   createPaidBill,
   deleteHeldOrder,
   getSalesWorkspace,
@@ -134,6 +138,51 @@ export function createSalesRouter(): Router {
     if (!(await deleteHeldOrder(pool, req.params.id, version)))
       return res.status(409).json({ error: 'Order changed or is no longer active. Refresh Orders.' });
     res.json({ ok: true });
+  });
+
+  router.post('/held/:id/discount', async (req, res) => {
+    const pool = getPostgresPool();
+    if (!pool) return res.status(503).json({ error: 'Database unavailable.' });
+    const heldVersion = typeof req.body?.heldVersion === 'string' ? req.body.heldVersion : '';
+    if (!heldVersion) return res.status(400).json({ error: 'Missing order version.' });
+    try {
+      const result = await applyHeldOrderCustomerDiscount(pool, {
+        heldOrderId: req.params.id,
+        heldVersion,
+        ruleId: typeof req.body?.ruleId === 'string' && req.body.ruleId.trim() ? req.body.ruleId.trim() : null,
+        approvedReason: typeof req.body?.approvedReason === 'string' ? req.body.approvedReason : '',
+        approvedBy: (req as { ownerEmail?: string }).ownerEmail || 'Owner',
+      });
+      res.json({ ok: true, ...result });
+    } catch (err) {
+      if (err instanceof SalesError) {
+        return res.status(err.statusCode).json({ error: err.message });
+      }
+      res.status(500).json({ error: err instanceof Error ? err.message : 'Discount approval failed.' });
+    }
+  });
+
+  router.post('/held/:id/kitchen', async (req, res) => {
+    const pool = getPostgresPool();
+    if (!pool) return res.status(503).json({ error: 'Database unavailable.' });
+    const heldVersion = typeof req.body?.heldVersion === 'string' ? req.body.heldVersion : '';
+    if (!heldVersion) return res.status(400).json({ error: 'Missing order version.' });
+    try {
+      const result = await updateHeldOrderKitchenAndPrint(pool, {
+        heldOrderId: req.params.id,
+        heldVersion,
+        kitchenStatus: req.body?.kitchenStatus,
+        cancelReason: req.body?.cancelReason,
+        printedLines: req.body?.printedLines,
+        markPrintFailed: Boolean(req.body?.markPrintFailed),
+      });
+      res.json({ ok: true, ...result });
+    } catch (err) {
+      if (err instanceof SalesError) {
+        return res.status(err.statusCode).json({ error: err.message });
+      }
+      res.status(500).json({ error: err instanceof Error ? err.message : 'Could not update kitchen status.' });
+    }
   });
 
   router.post('/bills/:id/refund', async (req, res) => {

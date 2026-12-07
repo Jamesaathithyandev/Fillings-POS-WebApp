@@ -45,17 +45,30 @@ export function CategoryIcon({ name }: { name: string }) {
   return <Icon path={path} />;
 }
 
-export function ProductImage({ name, photo }: { name: string; photo?: string | null }) {
+export function ProductImage({
+  name,
+  photo,
+  photoUrl,
+}: {
+  name: string;
+  photo?: string | null;
+  photoUrl?: string | null;
+}) {
   const [failed, setFailed] = useState<string>();
   const image = artwork.get(name.trim().toLowerCase());
-  if (photo && failed !== photo)
+  const src = photo && failed !== photo
+    ? `/api/menu/photos/${photo}`
+    : photoUrl && failed !== photoUrl
+      ? photoUrl
+      : null;
+  if (src)
     return (
       <img
         className="product-photo"
         loading="lazy"
-        src={`/api/menu/photos/${photo}`}
+        src={src}
         alt={name}
-        onError={() => setFailed(photo)}
+        onError={() => setFailed(photo || photoUrl || undefined)}
       />
     );
   return (

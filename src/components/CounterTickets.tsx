@@ -1,5 +1,6 @@
 import type { ReceiptSettings } from '@/backend/modules/receipt/types';
 import type { MenuItemView } from '@/backend/modules/menu/types';
+import type { KotDeltaResult } from '@/backend/modules/sales/qrIntegration';
 import type { HeldOrderView, SalesBillView, SalesWorkspacePayload } from '@/backend/modules/sales/types';
 
 export function KitchenTicket({
@@ -8,13 +9,20 @@ export function KitchenTicket({
   sample,
   updated,
   label,
+  delta,
 }: {
   bill: SalesBillView;
   settings: ReceiptSettings;
   sample: boolean;
   updated: boolean;
   label: string;
+  delta?: KotDeltaResult | null;
 }) {
+  const displayLines = delta && delta.mode !== 'initial' && delta.mode !== 'reprint'
+    ? delta.addedOrIncreasedLines
+    : bill.items;
+  const cancelledLines = delta?.cancelledOrReducedLines ?? [];
+
   return (
     <article className={'receipt-sheet kitchen-ticket receipt-' + settings.paperWidth.slice(0, 2)}>
       {sample && <strong>SAMPLE · DO NOT PREPARE</strong>}
@@ -24,11 +32,21 @@ export function KitchenTicket({
       </b>
       <div>{new Date(bill.paidAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })} IST</div>
       <p>
-        <b>{updated ? 'UPDATED · replaces earlier ticket' : 'FULL ORDER'}</b>
+        <b>
+          {delta
+            ? delta.label
+            : updated
+              ? 'UPDATED · replaces earlier ticket'
+              : 'FULL ORDER'}
+        </b>
       </p>
-      {bill.items.map((item) => (
-        <section key={item.id}>
+      {displayLines.length === 0 && cancelledLines.length === 0 && (
+        <div>No new kitchen items since previous KOT print.</div>
+      )}
+      {displayLines.map((item, idx) => (
+        <section key={'id' in item ? item.id : `${item.lineKey}-${idx}`}>
           <strong>
+            {delta?.mode === 'delta' ? '+' : ''}
             {item.quantity} × {item.itemName}
             {item.sizeLabel && ' · ' + item.sizeLabel}
           </strong>
@@ -40,9 +58,31 @@ export function KitchenTicket({
               {item.quantity * a.quantity} × {a.componentName}
             </div>
           ))}
-          {item.prepNote && <b>Note: {item.prepNote}</b>}
+          {item.prepNote && (
+            <div>
+              <b>Note: {item.prepNote}</b>
+            </div>
+          )}
         </section>
       ))}
+      {cancelledLines.length > 0 && (
+        <div style={{ marginTop: 8, paddingTop: 6, borderTop: '1px dashed #000' }}>
+          <strong>CANCELLED / REDUCED (already in kitchen):</strong>
+          {cancelledLines.map((c, idx) => (
+            <div key={`${c.lineKey}-cancel-${idx}`}>
+              <b>
+                CANCEL −{c.deltaQty} × {c.itemName}
+                {c.sizeLabel ? ` (${c.sizeLabel})` : ''}
+              </b>
+              {c.comboComponents.map((cc) => (
+                <div key={cc.componentItemId}>
+                  −{c.deltaQty * cc.quantity} × {cc.componentName}
+                </div>
+              ))}
+            </div>
+          ))}
+        </div>
+      )}
     </article>
   );
 }
@@ -78,6 +118,19 @@ export function sampleWorkspace(live: SalesWorkspacePayload): SalesWorkspacePayl
     unavailableReason: null,
     listedPartnerChannels: [],
     manualPartnerReminder: null,
+    photoUrl: '',
+    dietary: 'veg',
+    allergens: [],
+    pairRole: 'main',
+    showOnQr: true,
+    isNew: false,
+    isSpecial: false,
+    isRecommended: false,
+    isComboPaused: false,
+    isComboPinned: false,
+    sortOrder: i,
+    comboSlots: [],
+    regularTotalPaise: null,
     isArchived: false,
     archivedAt: null,
     sizes: [],
@@ -178,6 +231,8 @@ export function sampleWorkspace(live: SalesWorkspacePayload): SalesWorkspacePayl
     categories: [...new Set(menuItems.map((i) => i.categoryName))].map((name, sortOrder) => ({
       name,
       id: name,
+      subtitle: '',
+      isPublished: true,
       isArchived: false,
       sortOrder,
     })),

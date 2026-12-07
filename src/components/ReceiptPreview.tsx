@@ -132,6 +132,11 @@ export default function ReceiptPreview({
               </span>
               <span style={{ whiteSpace: 'nowrap' }}>{formatMoney(item.lineTotalPaise)}</span>
             </div>
+            {settings.showItemModifiers && item.comboComponents && item.comboComponents.length > 0 && (
+              <div style={{ fontSize: '10px', paddingLeft: 10 }}>
+                {item.comboComponents.map((c) => `${c.quantity}x ${c.componentName}`).join(', ')}
+              </div>
+            )}
             {settings.showItemModifiers && item.addons.length > 0 && (
               <div style={{ fontSize: '10px', paddingLeft: 10 }}>
                 + {item.addons.map((a) => a.name).join(', ')}
@@ -150,6 +155,18 @@ export default function ReceiptPreview({
 
       {settings.showPriceBreakdown && (
         <div style={{ fontSize: '11px', display: 'flex', flexDirection: 'column', gap: 2 }}>
+          {bill.regularSubtotalPaise !== undefined && bill.regularSubtotalPaise > bill.subtotalPaise && (
+            <>
+              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                <span>Menu Regular Price</span>
+                <span>{formatMoney(bill.regularSubtotalPaise)}</span>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 700 }}>
+                <span>Combo &amp; Offer Savings</span>
+                <span>−{formatMoney(bill.regularSubtotalPaise - bill.subtotalPaise)}</span>
+              </div>
+            </>
+          )}
           <div style={{ display: 'flex', justifyContent: 'space-between' }}>
             <span>Subtotal</span>
             <span>{formatMoney(bill.subtotalPaise)}</span>
@@ -157,7 +174,9 @@ export default function ReceiptPreview({
           {bill.discountPaise > 0 && (
             <div style={{ display: 'flex', justifyContent: 'space-between' }}>
               <span>
-                Discount ({bill.discountType === 'percent' ? `${bill.discountInput}%` : 'Flat'})
+                {bill.approvedCustomerDiscount
+                  ? bill.approvedCustomerDiscount.ruleName
+                  : `Discount (${bill.discountType === 'percent' ? `${bill.discountInput}%` : 'Flat'})`}
               </span>
               <span>−{formatMoney(bill.discountPaise)}</span>
             </div>
@@ -168,6 +187,10 @@ export default function ReceiptPreview({
               <span>+{formatMoney(bill.packagingChargePaise)}</span>
             </div>
           )}
+          <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+            <span>Taxes</span>
+            <span>{settings.taxLabel ? `Included (${settings.taxLabel})` : 'Included'}</span>
+          </div>
         </div>
       )}
 

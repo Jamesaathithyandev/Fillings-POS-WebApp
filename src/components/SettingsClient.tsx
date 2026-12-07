@@ -1,12 +1,18 @@
 'use client';
 import PackagingSettings from './PackagingSettings';
+import QrCheckoutSettingsPanel from './QrCheckoutSettingsPanel';
+import QrDiscountSettingsPanel from './QrDiscountSettingsPanel';
+import QrManagementPanel from './QrManagementPanel';
 
 import { useState, type FormEvent } from 'react';
 import AppShell from '@/components/AppShell';
 import ReceiptPreview from '@/components/ReceiptPreview';
 import type { DeliveryPlatformSetting } from '@/backend/modules/delivery/types';
 import type { LoyaltySettings } from '@/backend/modules/loyalty/types';
+import type { QrCheckoutSettings } from '@/backend/modules/qrCheckout/types';
+import type { QrCodeRecord, QrOrderingSettings } from '@/backend/modules/qrManagement/types';
 import { DEFAULT_RECEIPT_SETTINGS, type ReceiptSettings } from '@/backend/modules/receipt/types';
+import type { QrDiscountRule } from '@/backend/modules/sales/qrIntegration';
 import type { SalesBillView } from '@/backend/modules/sales/types';
 
 export interface SettingsInitialPayload {
@@ -16,6 +22,16 @@ export interface SettingsInitialPayload {
   deliveryPlatforms: DeliveryPlatformSetting[];
   receipt: ReceiptSettings;
   receiptMigrationApplied: boolean;
+  qrCheckout: QrCheckoutSettings;
+  qrCheckoutMigrationApplied: boolean;
+  qrDiscounts: QrDiscountRule[];
+  qrDiscountsMigrationApplied: boolean;
+  qrOrdering: QrOrderingSettings;
+  qrOrderingMigrationApplied: boolean;
+  qrCodes: QrCodeRecord[];
+  qrCodesMigrationApplied: boolean;
+  previewOrigin: string;
+  growthCampaigns: Array<{ id: string; label: string }>;
   storage: {
     dbBytes: number;
     dbQuotaBytes: number;
@@ -161,6 +177,38 @@ export default function SettingsClient({ initialData }: { initialData: SettingsI
     >
       {err && <div role="alert" className="alert-banner danger">{err}</div>}
       {msg && <div role="status" className="alert-banner ok">{msg}</div>}
+
+      <QrManagementPanel
+        initialSettings={initialData.qrOrdering}
+        orderingMigrationApplied={initialData.qrOrderingMigrationApplied}
+        initialCodes={initialData.qrCodes}
+        codesMigrationApplied={initialData.qrCodesMigrationApplied}
+        previewOrigin={initialData.previewOrigin}
+        growthCampaigns={initialData.growthCampaigns}
+        onStatus={(nextMsg, nextErr) => {
+          setMsg(nextMsg);
+          setErr(nextErr);
+        }}
+      />
+
+      <QrCheckoutSettingsPanel
+        initialSettings={initialData.qrCheckout}
+        migrationApplied={initialData.qrCheckoutMigrationApplied}
+        onStatus={(nextMsg, nextErr) => {
+          setMsg(nextMsg);
+          setErr(nextErr);
+        }}
+      />
+
+      <QrDiscountSettingsPanel
+        initialRules={initialData.qrDiscounts}
+        discoveryOptions={initialData.qrCheckout.discoveryOptions}
+        migrationApplied={initialData.qrDiscountsMigrationApplied}
+        onStatus={(nextMsg, nextErr) => {
+          setMsg(nextMsg);
+          setErr(nextErr);
+        }}
+      />
 
       <PackagingSettings/>
       {/* Receipt Design System */}

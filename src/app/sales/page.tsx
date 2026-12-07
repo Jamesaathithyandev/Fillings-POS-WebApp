@@ -7,7 +7,11 @@ import { getSalesWorkspace } from '@/backend/modules/sales/service';
 
 export const dynamic = 'force-dynamic';
 
-export default async function SalesPage() {
+export default async function SalesPage({
+  searchParams,
+}: {
+  searchParams?: Promise<{ tab?: string }>;
+}) {
   const cookieStore = await cookies();
   const token = cookieStore.get(SESSION_COOKIE_NAME)?.value;
   const session = await verifySessionToken(token);
@@ -15,7 +19,10 @@ export default async function SalesPage() {
     redirect('/login');
   }
 
+  const sp = searchParams ? await searchParams : {};
+  const initialTab = sp.tab === 'orders' ? 'orders' : 'new';
+
   const pool = getPostgresPool();
   const initialData = await getSalesWorkspace(pool);
-  return <SalesClient initialData={initialData} />;
+  return <SalesClient initialData={initialData} initialTab={initialTab} />;
 }

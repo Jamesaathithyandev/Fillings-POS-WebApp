@@ -8,8 +8,19 @@ import {
   getLoyaltySettings,
 } from '../loyalty/service';
 import { getMenuData } from '../menu/service';
+import type { GuestInsightAttribution } from '../qrCheckout/types';
+import type { MascotSuggestionMeta } from '../qrManagement/types';
 import { getReceiptSettings } from '../receipt/service';
 import { DEFAULT_RECEIPT_SETTINGS } from '../receipt/types';
+import { listQrDiscountRules } from './qrDiscountService';
+import {
+  buildKotLineKey,
+  evaluateEligibleQrDiscounts,
+  reconcileApprovedCustomerDiscount,
+  type ApprovedCustomerDiscount,
+  type KitchenStatus,
+  type KotLineSnapshot,
+} from './qrIntegration';
 import type {
   BillStatus,
   CheckoutInput,
@@ -46,6 +57,34 @@ export class SalesError extends Error {
     this.code = code;
     this.changes = changes;
     this.existingCustomer = existingCustomer;
+  }
+}
+
+async function hasStage5SalesColumns(pool: Pool): Promise<boolean> {
+  try {
+    const res = await pool.query<{ exists: boolean }>(
+      `SELECT EXISTS (
+         SELECT 1 FROM information_schema.columns
+         WHERE table_schema = 'public' AND table_name = 'sales_bills' AND column_name = 'guest_token_hash'
+       ) AS exists`,
+    );
+    return Boolean(res.rows[0]?.exists);
+  } catch {
+    return false;
+  }
+}
+
+async function hasStage6SalesColumns(pool: Pool): Promise<boolean> {
+  try {
+    const res = await pool.query<{ exists: boolean }>(
+      `SELECT EXISTS (
+         SELECT 1 FROM information_schema.columns
+         WHERE table_schema = 'public' AND table_name = 'sales_bills' AND column_name = 'telemetry_tracked'
+       ) AS exists`,
+    );
+    return Boolean(res.rows[0]?.exists);
+  } catch {
+    return false;
   }
 }
 
@@ -125,11 +164,13 @@ function computeRequestHash(input: CheckoutInput, businessDate: string): string 
   return createHash('sha256').update(JSON.stringify(canonical)).digest('hex');
 }
 
-async function loadBillById(pool: Pool, billId: string): Promise<SalesBillView | null> {
-  const [hasLoyalty, hasV2, hasCustomers] = await Promise.all([
+export async function loadBillById(pool: Pool, billId: string): Promise<SalesBillView | null> {
+  const [hasLoyalty, hasV2, hasCustomers, hasStage5, hasStage6] = await Promise.all([
     tableExists(pool, 'loyalty_ledger'),
     tableExists(pool, 'sales_held_orders'),
     tableExists(pool, 'customers'),
+    hasStage5SalesColumns(pool),
+    hasStage6SalesColumns(pool),
   ]);
 
   const billRes = await pool.query<{
@@ -151,6 +192,10 @@ async function loadBillById(pool: Pool, billId: string): Promise<SalesBillView |
     change_paise: string | null;
     loyalty_points_redeemed?: number;
     loyalty_discount_paise?: string;
+    order_source?: 'counter' | 'qr';
+    regular_subtotal_paise?: string | null;
+    guest_insight?: GuestInsightAttribution | null;
+    approved_customer_discount?: ApprovedCustomerDiscount | null;
     total_paise: string;
     status: BillStatus;
     paid_at: string;
@@ -160,6 +205,7 @@ async function loadBillById(pool: Pool, billId: string): Promise<SalesBillView |
             ${hasCustomers ? 'c.name AS customer_name, c.phone_display AS customer_phone,' : 'NULL::text AS customer_name, NULL::text AS customer_phone,'}
             ${hasV2 ? 'b.order_type, b.subtotal_paise, b.discount_type, b.discount_input, b.discount_paise, b.packaging_charge_paise,' : ''}
             ${hasLoyalty ? 'b.loyalty_points_redeemed, b.loyalty_discount_paise,' : ''}
+            ${hasStage5 ? 'b.order_source, b.regular_subtotal_paise, b.guest_insight, b.approved_customer_discount,' : ''}
             b.payment_tender, b.cash_received_paise, b.change_paise, b.total_paise, b.status, b.paid_at
      FROM sales_bills b
      ${hasCustomers ? 'LEFT JOIN customers c ON c.id = b.customer_id' : ''}
@@ -182,10 +228,11 @@ async function loadBillById(pool: Pool, billId: string): Promise<SalesBillView |
       prep_note?: string;
       quantity: number;
       unit_price_paise: string;
+      regular_unit_price_paise?: string | null;
       line_total_paise: string;
     }>(
       `SELECT id, menu_item_id, size_id, item_name, size_label, addon_snapshot,
-              combo_snapshot, ${hasV2 ? 'prep_note,' : ''} quantity, unit_price_paise, line_total_paise
+              combo_snapshot, ${hasV2 ? 'prep_note,' : ''} ${hasStage5 ? 'regular_unit_price_paise,' : ''} quantity, unit_price_paise, line_total_paise
        FROM sales_bill_items WHERE bill_id = $1 ORDER BY id ASC`,
       [billId],
     ),
@@ -228,6 +275,10 @@ async function loadBillById(pool: Pool, billId: string): Promise<SalesBillView |
     prepNote: row.prep_note ?? '',
     quantity: row.quantity,
     unitPricePaise: Number(row.unit_price_paise),
+    regularUnitPricePaise:
+      row.regular_unit_price_paise !== null && row.regular_unit_price_paise !== undefined
+        ? Number(row.regular_unit_price_paise)
+        : undefined,
     lineTotalPaise: Number(row.line_total_paise),
   }));
 
@@ -252,6 +303,13 @@ async function loadBillById(pool: Pool, billId: string): Promise<SalesBillView |
     changePaise: b.change_paise !== null ? Number(b.change_paise) : null,
     loyaltyPointsRedeemed: b.loyalty_points_redeemed ?? 0,
     loyaltyDiscountPaise: b.loyalty_discount_paise !== undefined ? Number(b.loyalty_discount_paise) : 0,
+    orderSource: b.order_source ?? 'counter',
+    regularSubtotalPaise:
+      b.regular_subtotal_paise !== null && b.regular_subtotal_paise !== undefined
+        ? Number(b.regular_subtotal_paise)
+        : undefined,
+    guestInsight: b.guest_insight ?? null,
+    approvedCustomerDiscount: b.approved_customer_discount ?? null,
     totalPaise: Number(b.total_paise),
     status: b.status,
     paidAt: b.paid_at,
@@ -306,23 +364,33 @@ export async function getSalesWorkspace(
     };
   }
 
-  const [menu, customersAvailable, v2MigrationApplied, loyaltySettings, receiptState, statusRes, billsRes] =
-    await Promise.all([
-      getMenuData(pool),
-      tableExists(pool, 'customers'),
-      tableExists(pool, 'sales_held_orders'),
-      getLoyaltySettings(pool),
-      getReceiptSettings(pool),
-      pool.query<{ status: WalkInDayStatus }>(
-        `SELECT status FROM sales_daily_status WHERE business_date = $1 AND channel = 'walk_in'`,
-        [businessDate],
-      ),
-      pool.query<{ id: string }>(
-        `SELECT id FROM sales_bills WHERE business_date = $1 ORDER BY paid_at DESC LIMIT 50`,
-        [businessDate],
-      ),
-    ]);
+  const [
+    menu,
+    customersAvailable,
+    v2MigrationApplied,
+    qrDiscountState,
+    loyaltySettings,
+    receiptState,
+    statusRes,
+    billsRes,
+  ] = await Promise.all([
+    getMenuData(pool),
+    tableExists(pool, 'customers'),
+    tableExists(pool, 'sales_held_orders'),
+    listQrDiscountRules(pool),
+    getLoyaltySettings(pool),
+    getReceiptSettings(pool),
+    pool.query<{ status: WalkInDayStatus }>(
+      `SELECT status FROM sales_daily_status WHERE business_date = $1 AND channel = 'walk_in'`,
+      [businessDate],
+    ),
+    pool.query<{ id: string }>(
+      `SELECT id FROM sales_bills WHERE business_date = $1 ORDER BY paid_at DESC LIMIT 50`,
+      [businessDate],
+    ),
+  ]);
 
+  const stage5MigrationApplied = qrDiscountState.migrationApplied;
   const bills: SalesBillView[] = [];
   for (const row of billsRes.rows) {
     const loaded = await loadBillById(pool, row.id);
@@ -343,36 +411,91 @@ export async function getSalesWorkspace(
       customer_draft: CustomerDraftInput;
       items_json: CheckoutLineInput[];
       estimated_total_paise: string;
+      order_source?: 'counter' | 'qr';
+      order_number?: string | null;
+      kitchen_status?: KitchenStatus;
+      cancel_reason?: string;
+      guest_insight?: GuestInsightAttribution | null;
+      approved_customer_discount?: ApprovedCustomerDiscount | null;
+      kot_printed_lines?: KotLineSnapshot[];
+      kot_print_count?: number;
+      has_unprinted_changes?: boolean;
+      last_guest_activity_at?: string | null;
+      last_guest_note?: string;
       created_at: string;
       updated_at: string;
     }>(
       `SELECT id, ticket_label, to_char(business_date, 'YYYY-MM-DD') AS business_date,
               order_type, packaging_charge_paise, discount_type, discount_input,
-              customer_id, customer_draft, items_json, estimated_total_paise, created_at, updated_at
+              customer_id, customer_draft, items_json, estimated_total_paise,
+              ${stage5MigrationApplied ? 'order_source, order_number, kitchen_status, cancel_reason, guest_insight, approved_customer_discount, kot_printed_lines, kot_print_count, has_unprinted_changes, last_guest_activity_at, last_guest_note,' : ''}
+              created_at, updated_at
        FROM sales_held_orders
        ORDER BY updated_at DESC`,
     );
-    heldOrders = heldRes.rows.map((h) => ({
-      id: h.id,
-      ticketLabel: h.ticket_label,
-      businessDate: h.business_date,
-      orderType: h.order_type,
-      packagingChargePaise: Number(h.packaging_charge_paise),
-      discountType: h.discount_type,
-      discountInput: Number(h.discount_input),
-      customerId: h.customer_id,
-      customerDraft: h.customer_draft ?? {},
-      items: Array.isArray(h.items_json) ? h.items_json : [],
-      estimatedTotalPaise: Number(h.estimated_total_paise),
-      createdAt: h.created_at,
-      updatedAt: new Date(h.updated_at).toISOString(),
-    }));
+    const todayIst = getTodayIstDate();
+    heldOrders = heldRes.rows.map((h) => {
+      const itemsList = Array.isArray(h.items_json) ? h.items_json : [];
+      const itemSubtotalPaise = itemsList.reduce(
+        (sum, l) => sum + (l.agreedUnitPricePaise ?? l.expectedUnitPricePaise ?? 0) * l.quantity,
+        0,
+      );
+      const regularSum = itemsList.reduce(
+        (sum, l) =>
+          sum +
+          Math.max(
+            l.agreedUnitPricePaise ?? l.expectedUnitPricePaise ?? 0,
+            l.regularUnitPricePaise ?? l.expectedUnitPricePaise ?? 0,
+          ) *
+            l.quantity,
+        0,
+      );
+      const eligibleDiscounts = stage5MigrationApplied
+        ? evaluateEligibleQrDiscounts({
+            rules: qrDiscountState.rules,
+            insight: h.guest_insight ?? null,
+            itemSubtotalPaise,
+            menuSavingsPaise: Math.max(0, regularSum - itemSubtotalPaise),
+            packagingChargePaise: h.order_type === 'takeaway' ? Number(h.packaging_charge_paise) : 0,
+            todayIst,
+            verifiedCustomerId: h.customer_id,
+          })
+        : [];
+      return {
+        id: h.id,
+        ticketLabel: h.ticket_label,
+        businessDate: h.business_date,
+        orderType: h.order_type,
+        packagingChargePaise: Number(h.packaging_charge_paise),
+        discountType: h.discount_type,
+        discountInput: Number(h.discount_input),
+        customerId: h.customer_id,
+        customerDraft: h.customer_draft ?? {},
+        items: itemsList,
+        estimatedTotalPaise: Number(h.estimated_total_paise),
+        orderSource: h.order_source ?? 'counter',
+        orderNumber: h.order_number ?? null,
+        kitchenStatus: h.kitchen_status ?? 'placed',
+        cancelReason: h.cancel_reason ?? '',
+        guestInsight: h.guest_insight ?? null,
+        approvedCustomerDiscount: h.approved_customer_discount ?? null,
+        kotPrintedLines: Array.isArray(h.kot_printed_lines) ? h.kot_printed_lines : [],
+        kotPrintCount: Number(h.kot_print_count ?? 0),
+        hasUnprintedChanges: Boolean(h.has_unprinted_changes),
+        lastGuestActivityAt: h.last_guest_activity_at ?? null,
+        lastGuestNote: h.last_guest_note ?? '',
+        eligibleDiscounts,
+        createdAt: h.created_at,
+        updatedAt: new Date(h.updated_at).toISOString(),
+      };
+    });
   }
 
   return {
     databaseStatus: 'connected',
     migrationApplied: true,
     v2MigrationApplied,
+    stage5MigrationApplied,
     businessDate,
     dayStatus: statusRes.rows[0]?.status ?? 'open',
     customersAvailable,
@@ -383,6 +506,7 @@ export async function getSalesWorkspace(
     menuItems: menu.items.filter((i) => !i.isArchived),
     bills,
     heldOrders,
+    qrDiscountRules: qrDiscountState.rules,
   };
 }
 
@@ -471,8 +595,30 @@ export async function createPaidBill(
     throw new SalesError('Menu tables are not available.', 503);
   }
 
+  const [hasLoyalty, hasV2, hasCustomers, hasStage5, hasStage6] = await Promise.all([
+    tableExists(pool, 'loyalty_ledger'),
+    tableExists(pool, 'sales_held_orders'),
+    tableExists(pool, 'customers'),
+    hasStage5SalesColumns(pool),
+    hasStage6SalesColumns(pool),
+  ]);
+
+  const agreedLineByKey = new Map<string, CheckoutLineInput>();
+  if (input.heldOrderId && hasV2) {
+    const preHeld = await pool.query<{ items_json: CheckoutLineInput[] }>(
+      'SELECT items_json FROM sales_held_orders WHERE id = $1',
+      [input.heldOrderId],
+    );
+    for (const hLine of preHeld.rows[0]?.items_json ?? []) {
+      if (typeof hLine.agreedUnitPricePaise === 'number') {
+        agreedLineByKey.set(buildKotLineKey(hLine), hLine);
+      }
+    }
+  }
+
   const itemById = new Map(menu.items.map((i) => [i.id, i]));
   const addonById = new Map(menu.addons.map((a) => [a.id, a]));
+  const dailyPickById = new Map(menu.todayDailyPicks.map((dp) => [`daily-pick:${dp.id}`, dp]));
 
   const staleChanges: string[] = [];
   const preparedLines: Array<{
@@ -485,15 +631,93 @@ export async function createPaidBill(
     prepNote: string;
     quantity: number;
     unitPricePaise: number;
+    regularUnitPricePaise: number;
     lineTotalPaise: number;
+    offerId: string | null;
+    offerHeadline: string | null;
+    mascotMeta: MascotSuggestionMeta | null;
   }> = [];
 
   let itemSubtotalPaise = 0;
+  let regularSubtotalPaise = 0;
 
   for (const line of input.items) {
     if (!Number.isInteger(line.quantity) || line.quantity <= 0) {
       throw new SalesError('Item quantity must be a positive integer.', 400);
     }
+
+    const lineMatchKey = buildKotLineKey(line);
+    const priorAgreed = agreedLineByKey.get(lineMatchKey);
+    if (priorAgreed && typeof priorAgreed.agreedUnitPricePaise === 'number') {
+      const unitPricePaise = priorAgreed.agreedUnitPricePaise;
+      const regularUnitPricePaise = Math.max(
+        unitPricePaise,
+        priorAgreed.regularUnitPricePaise ?? unitPricePaise,
+      );
+      const lineTotalPaise = unitPricePaise * line.quantity;
+      itemSubtotalPaise += lineTotalPaise;
+      regularSubtotalPaise += regularUnitPricePaise * line.quantity;
+      preparedLines.push({
+        menuItemId: priorAgreed.itemId,
+        sizeId: priorAgreed.sizeId ?? null,
+        itemName: priorAgreed.itemName || 'Menu item',
+        sizeLabel: priorAgreed.sizeLabel ?? null,
+        addons: priorAgreed.addonsSnapshot ?? [],
+        comboComponents: priorAgreed.comboComponentsSnapshot ?? [],
+        prepNote: priorAgreed.prepNote?.trim() ?? '',
+        quantity: line.quantity,
+        unitPricePaise,
+        regularUnitPricePaise,
+        lineTotalPaise,
+        offerId: priorAgreed.offerId ?? line.offerId ?? null,
+        offerHeadline: priorAgreed.offerHeadline ?? line.offerHeadline ?? null,
+        mascotMeta: priorAgreed.mascotMeta ?? line.mascotMeta ?? null,
+      });
+      continue;
+    }
+
+    const dailyPick = dailyPickById.get(line.itemId);
+    if (dailyPick) {
+      if (!dailyPick.isAvailable) {
+        staleChanges.push(`${dailyPick.name} is unavailable (${dailyPick.unavailableReason || 'sold out'}).`);
+        continue;
+      }
+      const unitPricePaise = dailyPick.sellingPricePaise;
+      const regularUnitPricePaise = Math.max(unitPricePaise, dailyPick.regularPricePaise);
+      if (
+        typeof line.expectedUnitPricePaise === 'number' &&
+        line.expectedUnitPricePaise !== unitPricePaise
+      ) {
+        staleChanges.push(
+          `Price for ${dailyPick.name} changed from ₹${(line.expectedUnitPricePaise / 100).toFixed(2)} to ₹${(unitPricePaise / 100).toFixed(2)}.`,
+        );
+      }
+      const lineTotalPaise = unitPricePaise * line.quantity;
+      itemSubtotalPaise += lineTotalPaise;
+      regularSubtotalPaise += regularUnitPricePaise * line.quantity;
+      preparedLines.push({
+        menuItemId: line.itemId,
+        sizeId: null,
+        itemName: dailyPick.name,
+        sizeLabel: null,
+        addons: [],
+        comboComponents: dailyPick.components.map((c) => ({
+          componentItemId: c.itemId,
+          componentName: c.itemName,
+          quantity: c.quantity,
+        })),
+        prepNote: line.prepNote?.trim() ?? '',
+        quantity: line.quantity,
+        unitPricePaise,
+        regularUnitPricePaise,
+        lineTotalPaise,
+        offerId: line.offerId ?? null,
+        offerHeadline: line.offerHeadline ?? null,
+        mascotMeta: line.mascotMeta ?? null,
+      });
+      continue;
+    }
+
     const item = itemById.get(line.itemId);
     if (!item || item.isArchived) {
       staleChanges.push('An item in your cart is no longer on the active menu.');
@@ -505,6 +729,7 @@ export async function createPaidBill(
     }
 
     let basePaise = item.walkInPricePaise;
+    let regularBasePaise = item.regularTotalPaise ?? item.walkInPricePaise;
     let sizeLabel: string | null = null;
     let resolvedSizeId: string | null = null;
 
@@ -515,8 +740,39 @@ export async function createPaidBill(
         continue;
       }
       basePaise = size.effectiveWalkInPaise;
+      regularBasePaise = size.effectiveWalkInPaise;
       sizeLabel = size.label;
       resolvedSizeId = size.id;
+    }
+
+    let comboComponents: SalesComboSnapshot[] = item.comboComponents.map((c) => ({
+      componentItemId: c.componentItemId,
+      componentName: c.componentName,
+      quantity: c.quantity,
+    }));
+
+    if (item.itemType === 'combo' && item.comboSlots.length > 0 && line.slotChoiceIds) {
+      comboComponents = [];
+      let chosenReg = 0;
+      for (const slot of item.comboSlots) {
+        const chosenId = line.slotChoiceIds[slot.id];
+        const ch =
+          (chosenId ? slot.choices.find((c) => c.itemId === chosenId) : undefined) ??
+          slot.choices.find((c) => c.isDefault && c.isAvailable) ??
+          slot.choices.find((c) => c.isAvailable);
+        if (!ch || !ch.isAvailable) {
+          staleChanges.push(`Selected option inside ${item.name} is unavailable.`);
+          continue;
+        }
+        basePaise += ch.extraPaise;
+        chosenReg += ch.regularPricePaise * slot.quantity;
+        comboComponents.push({
+          componentItemId: ch.itemId,
+          componentName: ch.itemName,
+          quantity: slot.quantity,
+        });
+      }
+      if (chosenReg > 0) regularBasePaise = chosenReg;
     }
 
     const addonSnapshots: SalesAddonSnapshot[] = [];
@@ -532,6 +788,7 @@ export async function createPaidBill(
     }
 
     const unitPricePaise = basePaise + addonsSumPaise;
+    const regularUnitPricePaise = Math.max(unitPricePaise, regularBasePaise + addonsSumPaise);
     if (
       typeof line.expectedUnitPricePaise === 'number' &&
       line.expectedUnitPricePaise !== unitPricePaise
@@ -543,6 +800,7 @@ export async function createPaidBill(
 
     const lineTotalPaise = unitPricePaise * line.quantity;
     itemSubtotalPaise += lineTotalPaise;
+    regularSubtotalPaise += regularUnitPricePaise * line.quantity;
 
     preparedLines.push({
       menuItemId: item.id,
@@ -550,15 +808,15 @@ export async function createPaidBill(
       itemName: item.name,
       sizeLabel,
       addons: addonSnapshots,
-      comboComponents: item.comboComponents.map((c) => ({
-        componentItemId: c.componentItemId,
-        componentName: c.componentName,
-        quantity: c.quantity,
-      })),
+      comboComponents,
       prepNote: line.prepNote?.trim() ?? '',
       quantity: line.quantity,
       unitPricePaise,
+      regularUnitPricePaise,
       lineTotalPaise,
+      offerId: line.offerId ?? null,
+      offerHeadline: line.offerHeadline ?? null,
+      mascotMeta: line.mascotMeta ?? null,
     });
   }
 
@@ -584,27 +842,45 @@ export async function createPaidBill(
   });
 
   const redeemPoints = input.loyaltyPointsToRedeem ?? 0;
-  const [hasLoyalty, hasV2, hasCustomers] = await Promise.all([
-    tableExists(pool, 'loyalty_ledger'),
-    tableExists(pool, 'sales_held_orders'),
-    tableExists(pool, 'customers'),
-  ]);
   const loyaltySettings = hasLoyalty ? await getLoyaltySettings(pool) : null;
 
   const billId = input.heldOrderId || `bill-${randomUUID()}`;
   const dateCompact = businessDate.replace(/-/g, '');
+
+  let claimedOrderSource: 'counter' | 'qr' = 'counter';
+  let claimedGuestInsight: GuestInsightAttribution | null = null;
+  let claimedApprovedDiscount: ApprovedCustomerDiscount | null = null;
+  let claimedGuestTokenHash: string | null = null;
+  let claimedQrSessionId: string | null = null;
 
   const tx = await pool.connect();
   try {
     await tx.query('BEGIN');
     if (input.heldOrderId) {
       await tx.query('SELECT pg_advisory_xact_lock(hashtext($1))', [input.heldOrderId]);
-      const claimed = await tx.query(
+      const claimed = await tx.query<{
+        order_source?: 'counter' | 'qr';
+        guest_insight?: GuestInsightAttribution | null;
+        approved_customer_discount?: ApprovedCustomerDiscount | null;
+        guest_token_hash?: string | null;
+        qr_session_id?: string | null;
+      }>(
         `DELETE FROM sales_held_orders WHERE id = $1
-         AND date_trunc('milliseconds', updated_at) = $2::timestamptz`,
+         AND date_trunc('milliseconds', updated_at) = $2::timestamptz
+         RETURNING ${hasStage6 ? 'order_source, guest_insight, approved_customer_discount, guest_token_hash, qr_session_id' : hasStage5 ? 'order_source, guest_insight, approved_customer_discount, guest_token_hash' : 'id'}`,
         [input.heldOrderId, input.heldVersion],
       );
-      if (!claimed.rowCount) throw new SalesError('Order changed or is no longer active. Reopen it from Orders.', 409);
+      if (!claimed.rowCount) {
+        throw new SalesError(
+          'Order was updated (for example, guest added items) or is no longer active. Reload before paying.',
+          409,
+        );
+      }
+      claimedOrderSource = claimed.rows[0]?.order_source ?? 'counter';
+      claimedGuestInsight = claimed.rows[0]?.guest_insight ?? null;
+      claimedApprovedDiscount = claimed.rows[0]?.approved_customer_discount ?? null;
+      claimedGuestTokenHash = claimed.rows[0]?.guest_token_hash ?? null;
+      claimedQrSessionId = claimed.rows[0]?.qr_session_id ?? null;
     }
     let resolvedCustomerId: string | null = input.customerId ?? null;
     const draftPhoneRaw = input.customerDraft?.phone?.trim() ?? '';
@@ -753,24 +1029,42 @@ export async function createPaidBill(
     const billNumber = `FC-${dateCompact}-${String(seq).padStart(4, '0')}`;
 
     await tx.query(
-      hasV2
+      hasStage6
         ? `INSERT INTO sales_bills (
              id, bill_number, idempotency_key, request_hash, business_date, channel,
              customer_id, order_type, subtotal_paise, discount_type, discount_input,
              discount_paise, packaging_charge_paise, payment_tender, cash_received_paise,
-             change_paise, loyalty_points_redeemed, loyalty_discount_paise, total_paise, status
-           ) VALUES ($1,$2,$3,$4,$5,'walk_in',$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,'paid')`
-        : hasLoyalty
+             change_paise, loyalty_points_redeemed, loyalty_discount_paise,
+             order_source, regular_subtotal_paise, guest_insight, approved_customer_discount, guest_token_hash,
+             qr_session_id, telemetry_tracked, total_paise, status
+           ) VALUES ($1,$2,$3,$4,$5,'walk_in',$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20::jsonb,$21::jsonb,$22,$23,$24,$25,'paid')`
+        : hasStage5
           ? `INSERT INTO sales_bills (
                id, bill_number, idempotency_key, request_hash, business_date, channel,
-               customer_id, payment_tender, cash_received_paise, change_paise,
-               loyalty_points_redeemed, loyalty_discount_paise, total_paise, status
-             ) VALUES ($1,$2,$3,$4,$5,'walk_in',$6,$7,$8,$9,$10,$11,$12,'paid')`
-          : `INSERT INTO sales_bills (
-               id, bill_number, idempotency_key, request_hash, business_date, channel,
-               customer_id, payment_tender, cash_received_paise, change_paise, total_paise, status
-             ) VALUES ($1,$2,$3,$4,$5,'walk_in',$6,$7,$8,$9,$10,'paid')`,
-      hasV2
+               customer_id, order_type, subtotal_paise, discount_type, discount_input,
+               discount_paise, packaging_charge_paise, payment_tender, cash_received_paise,
+               change_paise, loyalty_points_redeemed, loyalty_discount_paise,
+               order_source, regular_subtotal_paise, guest_insight, approved_customer_discount, guest_token_hash,
+               total_paise, status
+             ) VALUES ($1,$2,$3,$4,$5,'walk_in',$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20::jsonb,$21::jsonb,$22,$23,'paid')`
+          : hasV2
+            ? `INSERT INTO sales_bills (
+                 id, bill_number, idempotency_key, request_hash, business_date, channel,
+                 customer_id, order_type, subtotal_paise, discount_type, discount_input,
+                 discount_paise, packaging_charge_paise, payment_tender, cash_received_paise,
+                 change_paise, loyalty_points_redeemed, loyalty_discount_paise, total_paise, status
+               ) VALUES ($1,$2,$3,$4,$5,'walk_in',$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,'paid')`
+            : hasLoyalty
+              ? `INSERT INTO sales_bills (
+                   id, bill_number, idempotency_key, request_hash, business_date, channel,
+                   customer_id, payment_tender, cash_received_paise, change_paise,
+                   loyalty_points_redeemed, loyalty_discount_paise, total_paise, status
+                 ) VALUES ($1,$2,$3,$4,$5,'walk_in',$6,$7,$8,$9,$10,$11,$12,'paid')`
+              : `INSERT INTO sales_bills (
+                   id, bill_number, idempotency_key, request_hash, business_date, channel,
+                   customer_id, payment_tender, cash_received_paise, change_paise, total_paise, status
+                 ) VALUES ($1,$2,$3,$4,$5,'walk_in',$6,$7,$8,$9,$10,'paid')`,
+      hasStage6
         ? [
             billId,
             billNumber,
@@ -789,9 +1083,16 @@ export async function createPaidBill(
             changePaise,
             redeemPoints,
             loyaltyDiscountPaise,
+            claimedOrderSource,
+            regularSubtotalPaise,
+            claimedGuestInsight ? JSON.stringify(claimedGuestInsight) : null,
+            claimedApprovedDiscount ? JSON.stringify(claimedApprovedDiscount) : null,
+            claimedGuestTokenHash,
+            claimedQrSessionId,
+            Boolean(claimedQrSessionId),
             payableTotalPaise,
           ]
-        : hasLoyalty
+        : hasStage5
           ? [
               billId,
               billNumber,
@@ -799,39 +1100,99 @@ export async function createPaidBill(
               requestHash,
               businessDate,
               resolvedCustomerId,
+              orderType,
+              totals.subtotalPaise,
+              discountType,
+              discountInput,
+              totals.discountPaise,
+              totals.packagingChargePaise,
               input.paymentTender,
               cashReceivedPaise,
               changePaise,
               redeemPoints,
               loyaltyDiscountPaise,
+              claimedOrderSource,
+              regularSubtotalPaise,
+              claimedGuestInsight ? JSON.stringify(claimedGuestInsight) : null,
+              claimedApprovedDiscount ? JSON.stringify(claimedApprovedDiscount) : null,
+              claimedGuestTokenHash,
               payableTotalPaise,
             ]
-          : [
-              billId,
-              billNumber,
-              idempotencyKey,
-              requestHash,
-              businessDate,
-              resolvedCustomerId,
-              input.paymentTender,
-              cashReceivedPaise,
-              changePaise,
-              payableTotalPaise,
-            ],
+          : hasV2
+            ? [
+                billId,
+                billNumber,
+                idempotencyKey,
+                requestHash,
+                businessDate,
+                resolvedCustomerId,
+                orderType,
+                totals.subtotalPaise,
+                discountType,
+                discountInput,
+                totals.discountPaise,
+                totals.packagingChargePaise,
+                input.paymentTender,
+                cashReceivedPaise,
+                changePaise,
+                redeemPoints,
+                loyaltyDiscountPaise,
+                payableTotalPaise,
+              ]
+            : hasLoyalty
+              ? [
+                  billId,
+                  billNumber,
+                  idempotencyKey,
+                  requestHash,
+                  businessDate,
+                  resolvedCustomerId,
+                  input.paymentTender,
+                  cashReceivedPaise,
+                  changePaise,
+                  redeemPoints,
+                  loyaltyDiscountPaise,
+                  payableTotalPaise,
+                ]
+              : [
+                  billId,
+                  billNumber,
+                  idempotencyKey,
+                  requestHash,
+                  businessDate,
+                  resolvedCustomerId,
+                  input.paymentTender,
+                  cashReceivedPaise,
+                  changePaise,
+                  payableTotalPaise,
+                ],
     );
 
     for (const line of preparedLines) {
       await tx.query(
-        hasV2
+        hasStage6
           ? `INSERT INTO sales_bill_items (
                id, bill_id, menu_item_id, size_id, item_name, size_label,
-               addon_snapshot, combo_snapshot, prep_note, quantity, unit_price_paise, line_total_paise
-             ) VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb,$8::jsonb,$9,$10,$11,$12)`
-          : `INSERT INTO sales_bill_items (
-               id, bill_id, menu_item_id, size_id, item_name, size_label,
-               addon_snapshot, combo_snapshot, quantity, unit_price_paise, line_total_paise
-             ) VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb,$8::jsonb,$9,$10,$11)`,
-        hasV2
+               addon_snapshot, combo_snapshot, prep_note, regular_unit_price_paise,
+               offer_id, offer_headline, mascot_meta,
+               quantity, unit_price_paise, line_total_paise
+             ) VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb,$8::jsonb,$9,$10,$11,$12,$13::jsonb,$14,$15,$16)`
+          : hasStage5
+            ? `INSERT INTO sales_bill_items (
+                 id, bill_id, menu_item_id, size_id, item_name, size_label,
+                 addon_snapshot, combo_snapshot, prep_note, regular_unit_price_paise,
+                 quantity, unit_price_paise, line_total_paise
+               ) VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb,$8::jsonb,$9,$10,$11,$12,$13)`
+            : hasV2
+              ? `INSERT INTO sales_bill_items (
+                   id, bill_id, menu_item_id, size_id, item_name, size_label,
+                   addon_snapshot, combo_snapshot, prep_note, quantity, unit_price_paise, line_total_paise
+                 ) VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb,$8::jsonb,$9,$10,$11,$12)`
+              : `INSERT INTO sales_bill_items (
+                   id, bill_id, menu_item_id, size_id, item_name, size_label,
+                   addon_snapshot, combo_snapshot, quantity, unit_price_paise, line_total_paise
+                 ) VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb,$8::jsonb,$9,$10,$11)`,
+        hasStage6
           ? [
               `sitem-${randomUUID()}`,
               billId,
@@ -842,23 +1203,58 @@ export async function createPaidBill(
               JSON.stringify(line.addons),
               JSON.stringify(line.comboComponents),
               line.prepNote,
+              line.regularUnitPricePaise,
+              line.offerId,
+              line.offerHeadline,
+              line.mascotMeta ? JSON.stringify(line.mascotMeta) : null,
               line.quantity,
               line.unitPricePaise,
               line.lineTotalPaise,
             ]
-          : [
-              `sitem-${randomUUID()}`,
-              billId,
-              line.menuItemId,
-              line.sizeId,
-              line.itemName,
-              line.sizeLabel,
-              JSON.stringify(line.addons),
-              JSON.stringify(line.comboComponents),
-              line.quantity,
-              line.unitPricePaise,
-              line.lineTotalPaise,
-            ],
+          : hasStage5
+            ? [
+                `sitem-${randomUUID()}`,
+                billId,
+                line.menuItemId,
+                line.sizeId,
+                line.itemName,
+                line.sizeLabel,
+                JSON.stringify(line.addons),
+                JSON.stringify(line.comboComponents),
+                line.prepNote,
+                line.regularUnitPricePaise,
+                line.quantity,
+                line.unitPricePaise,
+                line.lineTotalPaise,
+              ]
+            : hasV2
+              ? [
+                  `sitem-${randomUUID()}`,
+                  billId,
+                  line.menuItemId,
+                  line.sizeId,
+                  line.itemName,
+                  line.sizeLabel,
+                  JSON.stringify(line.addons),
+                  JSON.stringify(line.comboComponents),
+                  line.prepNote,
+                  line.quantity,
+                  line.unitPricePaise,
+                  line.lineTotalPaise,
+                ]
+              : [
+                  `sitem-${randomUUID()}`,
+                  billId,
+                  line.menuItemId,
+                  line.sizeId,
+                  line.itemName,
+                  line.sizeLabel,
+                  JSON.stringify(line.addons),
+                  JSON.stringify(line.comboComponents),
+                  line.quantity,
+                  line.unitPricePaise,
+                  line.lineTotalPaise,
+                ],
       );
     }
 
@@ -959,11 +1355,76 @@ export async function saveHeldOrder(
       hour12: true,
     }).format(new Date())})`;
 
+  const hasStage5 = await hasStage5SalesColumns(pool);
+  const rulesState = hasStage5 ? await listQrDiscountRules(pool) : { rules: [] };
   const tx = await pool.connect();
   try {
     await tx.query('BEGIN');
     // A retried first save can race with payment of the same order.
     await tx.query('SELECT pg_advisory_xact_lock(hashtext($1))', [id]);
+
+    let nextApprovedDiscount: ApprovedCustomerDiscount | null = null;
+    let nextDiscountType: DiscountType = input.discountType === 'percent' ? 'percent' : 'flat';
+    let nextDiscountInput = input.discountInput ?? 0;
+    let nextEstimated = Math.max(0, Math.round(input.estimatedTotalPaise ?? 0));
+    let markUnprinted = false;
+
+    if (input.id && hasStage5) {
+      const existingMeta = await tx.query<{
+        kot_print_count: number;
+        approved_customer_discount: ApprovedCustomerDiscount | null;
+        guest_insight: GuestInsightAttribution | null;
+        customer_draft: CustomerDraftInput;
+      }>(
+        `SELECT kot_print_count, approved_customer_discount, guest_insight, customer_draft
+         FROM sales_held_orders WHERE id = $1`,
+        [id],
+      );
+      const em = existingMeta.rows[0];
+      if (em) {
+        if ((Number(em.kot_print_count) || 0) > 0) {
+          markUnprinted = true;
+        }
+        const sub = input.items.reduce(
+          (s, l) => s + (l.agreedUnitPricePaise ?? l.expectedUnitPricePaise ?? 0) * l.quantity,
+          0,
+        );
+        const regSub = input.items.reduce(
+          (s, l) =>
+            s +
+            Math.max(
+              l.agreedUnitPricePaise ?? l.expectedUnitPricePaise ?? 0,
+              l.regularUnitPricePaise ?? l.expectedUnitPricePaise ?? 0,
+            ) *
+              l.quantity,
+          0,
+        );
+        if (em.approved_customer_discount) {
+          const rec = reconcileApprovedCustomerDiscount({
+            currentApproved: em.approved_customer_discount,
+            rules: rulesState.rules,
+            insight: em.guest_insight,
+            itemSubtotalPaise: sub,
+            menuSavingsPaise: Math.max(0, regSub - sub),
+            todayIst: businessDate,
+          });
+          nextApprovedDiscount = rec.approved;
+          if (rec.approved) {
+            nextDiscountType = 'flat';
+            nextDiscountInput = Number((rec.approved.discountPaise / 100).toFixed(2));
+            const totals = computeOrderTotals({
+              itemSubtotalPaise: sub,
+              orderType: input.orderType === 'takeaway' ? 'takeaway' : 'dine_in',
+              packagingChargePaise: input.packagingChargePaise ?? 0,
+              discountType: nextDiscountType,
+              discountInput: nextDiscountInput,
+            });
+            nextEstimated = totals.beforeLoyaltyTotalPaise;
+          }
+        }
+      }
+    }
+
     const res = await tx.query<{
       id: string;
       ticket_label: string;
@@ -976,37 +1437,61 @@ export async function saveHeldOrder(
       customer_draft: CustomerDraftInput;
       items_json: CheckoutLineInput[];
       estimated_total_paise: string;
+      order_source?: 'counter' | 'qr';
+      order_number?: string | null;
+      kitchen_status?: KitchenStatus;
+      cancel_reason?: string;
+      guest_insight?: GuestInsightAttribution | null;
+      approved_customer_discount?: ApprovedCustomerDiscount | null;
+      kot_printed_lines?: KotLineSnapshot[];
+      kot_print_count?: number;
+      has_unprinted_changes?: boolean;
+      last_guest_activity_at?: string | null;
+      last_guest_note?: string;
       created_at: string;
       updated_at: string;
     }>(
-      (input.id ? `UPDATE sales_held_orders SET ticket_label=$2, business_date=$3, order_type=$4,
+      (input.id
+        ? `UPDATE sales_held_orders SET ticket_label=$2, business_date=$3, order_type=$4,
          packaging_charge_paise=$5, discount_type=$6, discount_input=$7, customer_id=$8,
-         customer_draft=$9::jsonb, items_json=$10::jsonb, estimated_total_paise=$11,
+         customer_draft=COALESCE(customer_draft, '{}'::jsonb) || $9::jsonb, items_json=$10::jsonb, estimated_total_paise=$11,
+         ${hasStage5 ? 'approved_customer_discount=$13::jsonb, has_unprinted_changes = CASE WHEN $14 THEN TRUE ELSE has_unprinted_changes END,' : ''}
          updated_at=GREATEST(clock_timestamp(),updated_at+interval '1 millisecond')
          WHERE id=$1 AND date_trunc('milliseconds',updated_at)=$12::timestamptz`
-         : `INSERT INTO sales_held_orders (
+        : `INSERT INTO sales_held_orders (
          id, ticket_label, business_date, order_type, packaging_charge_paise,
          discount_type, discount_input, customer_id, customer_draft, items_json,
          estimated_total_paise, updated_at
        ) SELECT $1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10::jsonb,$11,NOW()
          WHERE NOT EXISTS (SELECT 1 FROM sales_bills WHERE id=$1)
-         ON CONFLICT(id) DO NOTHING`) + `
+         ON CONFLICT(id) DO NOTHING`) +
+        `
        RETURNING id, ticket_label, to_char(business_date, 'YYYY-MM-DD') AS business_date,
                  order_type, packaging_charge_paise, discount_type, discount_input,
-                 customer_id, customer_draft, items_json, estimated_total_paise, created_at, updated_at`,
+                 customer_id, customer_draft, items_json, estimated_total_paise,
+                 ${hasStage5 ? 'order_source, order_number, kitchen_status, cancel_reason, guest_insight, approved_customer_discount, kot_printed_lines, kot_print_count, has_unprinted_changes, last_guest_activity_at, last_guest_note,' : ''}
+                 created_at, updated_at`,
       [
         id,
         label,
         businessDate,
         input.orderType === 'takeaway' ? 'takeaway' : 'dine_in',
         input.orderType === 'takeaway' ? Math.max(0, Math.round(input.packagingChargePaise ?? 0)) : 0,
-        input.discountType === 'percent' ? 'percent' : 'flat',
-        input.discountInput ?? 0,
+        nextDiscountType,
+        nextDiscountInput,
         input.customerId ?? null,
         JSON.stringify(input.customerDraft ?? {}),
         JSON.stringify(input.items),
-        Math.max(0, Math.round(input.estimatedTotalPaise ?? 0)),
-        ...(input.id ? [input.heldVersion] : []),
+        nextEstimated,
+        ...(input.id
+          ? hasStage5
+            ? [
+                input.heldVersion,
+                nextApprovedDiscount ? JSON.stringify(nextApprovedDiscount) : null,
+                markUnprinted,
+              ]
+            : [input.heldVersion]
+          : []),
       ],
     );
 
@@ -1025,6 +1510,17 @@ export async function saveHeldOrder(
       customerDraft: h.customer_draft ?? {},
       items: Array.isArray(h.items_json) ? h.items_json : [],
       estimatedTotalPaise: Number(h.estimated_total_paise),
+      orderSource: h.order_source ?? 'counter',
+      orderNumber: h.order_number ?? null,
+      kitchenStatus: h.kitchen_status ?? 'placed',
+      cancelReason: h.cancel_reason ?? '',
+      guestInsight: h.guest_insight ?? null,
+      approvedCustomerDiscount: h.approved_customer_discount ?? null,
+      kotPrintedLines: Array.isArray(h.kot_printed_lines) ? h.kot_printed_lines : [],
+      kotPrintCount: Number(h.kot_print_count ?? 0),
+      hasUnprintedChanges: Boolean(h.has_unprinted_changes),
+      lastGuestActivityAt: h.last_guest_activity_at ?? null,
+      lastGuestNote: h.last_guest_note ?? '',
       createdAt: h.created_at,
       updatedAt: new Date(h.updated_at).toISOString(),
     };
@@ -1040,6 +1536,7 @@ export async function resumeHeldOrder(
   pool: Pool,
   heldId: string,
 ): Promise<{ heldOrder: HeldOrderView; staleChanges: string[] }> {
+  const hasStage5 = await hasStage5SalesColumns(pool);
   const res = await pool.query<{
     id: string;
     ticket_label: string;
@@ -1052,24 +1549,43 @@ export async function resumeHeldOrder(
     customer_draft: CustomerDraftInput;
     items_json: CheckoutLineInput[];
     estimated_total_paise: string;
+    order_source?: 'counter' | 'qr';
+    order_number?: string | null;
+    kitchen_status?: KitchenStatus;
+    cancel_reason?: string;
+    guest_insight?: GuestInsightAttribution | null;
+    approved_customer_discount?: ApprovedCustomerDiscount | null;
+    kot_printed_lines?: KotLineSnapshot[];
+    kot_print_count?: number;
+    has_unprinted_changes?: boolean;
+    last_guest_activity_at?: string | null;
+    last_guest_note?: string;
     created_at: string;
     updated_at: string;
   }>(
     `SELECT id, ticket_label, to_char(business_date, 'YYYY-MM-DD') AS business_date,
             order_type, packaging_charge_paise, discount_type, discount_input,
-            customer_id, customer_draft, items_json, estimated_total_paise, created_at, updated_at
+            customer_id, customer_draft, items_json, estimated_total_paise,
+            ${hasStage5 ? 'order_source, order_number, kitchen_status, cancel_reason, guest_insight, approved_customer_discount, kot_printed_lines, kot_print_count, has_unprinted_changes, last_guest_activity_at, last_guest_note,' : ''}
+            created_at, updated_at
      FROM sales_held_orders WHERE id = $1`,
     [heldId],
   );
   const h = res.rows[0];
   if (!h) throw new SalesError('Held order not found.', 404);
 
-  const menu = await getMenuData(pool);
+  const [menu, qrDiscountState] = await Promise.all([
+    getMenuData(pool),
+    hasStage5 ? listQrDiscountRules(pool) : Promise.resolve({ rules: [], migrationApplied: false }),
+  ]);
   const itemById = new Map(menu.items.map((i) => [i.id, i]));
   const addonById = new Map(menu.addons.map((a) => [a.id, a]));
   const staleChanges: string[] = [];
 
   for (const line of h.items_json ?? []) {
+    if (typeof line.agreedUnitPricePaise === 'number') continue;
+    if (line.itemId.startsWith('daily-pick:')) continue;
+
     const item = itemById.get(line.itemId);
     if (!item || item.isArchived) {
       staleChanges.push(`An item in this held order was archived.`);
@@ -1105,6 +1621,33 @@ export async function resumeHeldOrder(
     }
   }
 
+  const itemsList = Array.isArray(h.items_json) ? h.items_json : [];
+  const itemSubtotal = itemsList.reduce(
+    (s, l) => s + (l.agreedUnitPricePaise ?? l.expectedUnitPricePaise ?? 0) * l.quantity,
+    0,
+  );
+  const regSubtotal = itemsList.reduce(
+    (s, l) =>
+      s +
+      Math.max(
+        l.agreedUnitPricePaise ?? l.expectedUnitPricePaise ?? 0,
+        l.regularUnitPricePaise ?? l.expectedUnitPricePaise ?? 0,
+      ) *
+        l.quantity,
+    0,
+  );
+  const eligibleDiscounts = hasStage5
+    ? evaluateEligibleQrDiscounts({
+        rules: qrDiscountState.rules,
+        insight: h.guest_insight ?? null,
+        itemSubtotalPaise: itemSubtotal,
+        menuSavingsPaise: Math.max(0, regSubtotal - itemSubtotal),
+        packagingChargePaise: h.order_type === 'takeaway' ? Number(h.packaging_charge_paise) : 0,
+        todayIst: getTodayIstDate(),
+        verifiedCustomerId: h.customer_id,
+      })
+    : [];
+
   return {
     heldOrder: {
       id: h.id,
@@ -1116,8 +1659,20 @@ export async function resumeHeldOrder(
       discountInput: Number(h.discount_input),
       customerId: h.customer_id,
       customerDraft: h.customer_draft ?? {},
-      items: Array.isArray(h.items_json) ? h.items_json : [],
+      items: itemsList,
       estimatedTotalPaise: Number(h.estimated_total_paise),
+      orderSource: h.order_source ?? 'counter',
+      orderNumber: h.order_number ?? null,
+      kitchenStatus: h.kitchen_status ?? 'placed',
+      cancelReason: h.cancel_reason ?? '',
+      guestInsight: h.guest_insight ?? null,
+      approvedCustomerDiscount: h.approved_customer_discount ?? null,
+      kotPrintedLines: Array.isArray(h.kot_printed_lines) ? h.kot_printed_lines : [],
+      kotPrintCount: Number(h.kot_print_count ?? 0),
+      hasUnprintedChanges: Boolean(h.has_unprinted_changes),
+      lastGuestActivityAt: h.last_guest_activity_at ?? null,
+      lastGuestNote: h.last_guest_note ?? '',
+      eligibleDiscounts,
       createdAt: h.created_at,
       updatedAt: new Date(h.updated_at).toISOString(),
     },

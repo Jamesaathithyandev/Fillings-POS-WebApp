@@ -38,7 +38,18 @@ export default function InventoryClient({ initialData }: { initialData: Inventor
       router.replace('/login');
       return;
     }
-    if (res.ok) setData((await res.json()) as InventoryWorkspacePayload);
+    if (res.ok) {
+      const next = (await res.json()) as InventoryWorkspacePayload;
+      setData(next);
+      if (next.ingredients.length > 0) {
+        if (!movIngId || !next.ingredients.some((i) => i.id === movIngId)) {
+          setMovIngId(next.ingredients[0].id);
+        }
+        if (!recipeIngId || !next.ingredients.some((i) => i.id === recipeIngId)) {
+          setRecipeIngId(next.ingredients[0].id);
+        }
+      }
+    }
   }
 
   async function handleAddIngredient(e: FormEvent) {

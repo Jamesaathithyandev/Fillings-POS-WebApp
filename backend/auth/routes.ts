@@ -32,8 +32,7 @@ function getClientKey(request: Request, email: string): string {
   return `${firstIp}:${email.toLowerCase()}`;
 }
 
-function buildCookieString(token: string, maxAgeSeconds: number): string {
-  const isSecure = process.env.NODE_ENV === 'production' || process.env.VERCEL === '1';
+function buildCookieString(token: string, maxAgeSeconds: number, isSecure: boolean): string {
   const parts = [
     `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}`,
     'Path=/',
@@ -114,12 +113,20 @@ export function createAuthRouter(): Router {
 
     await clearLoginRateLimit(pool, attemptKey);
     const token = await createSessionToken(ownerEmail);
-    response.setHeader('Set-Cookie', buildCookieString(token, SESSION_TTL_SECONDS));
+    const isSecure =
+      request.secure ||
+      request.headers['x-forwarded-proto'] === 'https' ||
+      process.env.VERCEL === '1';
+    response.setHeader('Set-Cookie', buildCookieString(token, SESSION_TTL_SECONDS, isSecure));
     response.json({ ok: true, email: ownerEmail });
   });
 
-  router.post('/logout', (_request, response) => {
-    response.setHeader('Set-Cookie', buildCookieString('', 0));
+  router.post('/logout', (request, response) => {
+    const isSecure =
+      request.secure ||
+      request.headers['x-forwarded-proto'] === 'https' ||
+      process.env.VERCEL === '1';
+    response.setHeader('Set-Cookie', buildCookieString('', 0, isSecure));
     response.json({ ok: true });
   });
 

@@ -4,8 +4,8 @@ import next from 'next';
 import { closePostgresPool } from './database';
 import { createApiApp } from './expressApp';
 
-const port = 4177;
-const host = '127.0.0.1';
+const port = Number(process.env.PORT || 4177);
+const host = process.env.HOST || '127.0.0.1';
 const dev = process.argv.includes('--dev') || !existsSync(resolve(process.cwd(), '.next', 'BUILD_ID'));
 
 async function startServer(): Promise<void> {

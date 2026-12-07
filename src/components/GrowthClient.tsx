@@ -2,7 +2,9 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
+import type { QrGrowthAnalyticsPayload } from '@/backend/modules/growth/qrAnalytics';
 import type { GrowthWorkspacePayload } from '@/backend/modules/growth/service';
+import QrGrowthDashboard from './QrGrowthDashboard';
 import {
   AD_CHANNELS,
   AD_CHANNEL_LABELS,
@@ -43,10 +45,15 @@ function currentMonthIst(): string {
 
 export default function GrowthClient({
   initialData,
+  initialQrAnalytics,
+  initialTab = 'ads',
 }: {
   initialData: GrowthWorkspacePayload;
+  initialQrAnalytics?: QrGrowthAnalyticsPayload;
+  initialTab?: 'ads' | 'qr';
 }) {
   const router = useRouter();
+  const [viewTab, setViewTab] = useState<'ads' | 'qr'>(initialTab);
   const [data, setData] = useState(initialData);
   const [selectedId, setSelectedId] = useState<string | null>(
     initialData.campaigns[0]?.id ?? null,
@@ -207,28 +214,67 @@ export default function GrowthClient({
   return (
     <AppShell
       activePath="/growth"
-      title="Ad Performance"
-      subtitle="Add ad spend by platform and compare sales against same-weekday baselines."
+      title={viewTab === 'qr' ? 'Growth · QR Orders & Attribution' : 'Ad Performance'}
+      subtitle={
+        viewTab === 'qr'
+          ? 'Analyze discovery sources, tracked campaigns, combos & offers, mascot suggestions, and funnel conversion in Asia/Kolkata time.'
+          : 'Add ad spend by platform and compare sales against same-weekday baselines.'
+      }
       controls={
-        <form onSubmit={handleSaveMargin} className="ops-row" style={{ alignItems: 'flex-end' }}>
-          <label className="control-group" style={{ fontSize: '0.78rem' }}>
-            Gross Margin %
-            <input
-              type="number"
-              min={1}
-              max={100}
-              step="0.5"
-              value={marginInput}
-              onChange={(e) => setMarginInput(e.target.value)}
-              style={{ width: 84 }}
-            />
-          </label>
-          <button type="submit" className="btn-secondary" disabled={busy}>
-            Update
-          </button>
-        </form>
+        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'flex-end' }}>
+          <div style={{ display: 'flex', gap: 6 }}>
+            <button
+              type="button"
+              className={viewTab === 'qr' ? 'btn-primary' : 'btn-secondary'}
+              onClick={() => {
+                setViewTab('qr');
+                if (typeof window !== 'undefined') {
+                  window.history.replaceState(null, '', '/growth?tab=qr');
+                }
+              }}
+            >
+              QR Orders
+            </button>
+            <button
+              type="button"
+              className={viewTab === 'ads' ? 'btn-primary' : 'btn-secondary'}
+              onClick={() => {
+                setViewTab('ads');
+                if (typeof window !== 'undefined') {
+                  window.history.replaceState(null, '', '/growth');
+                }
+              }}
+            >
+              Ad Campaigns &amp; ROI
+            </button>
+          </div>
+
+          {viewTab === 'ads' && (
+            <form onSubmit={handleSaveMargin} className="ops-row" style={{ alignItems: 'flex-end' }}>
+              <label className="control-group" style={{ fontSize: '0.78rem' }}>
+                Gross Margin %
+                <input
+                  type="number"
+                  min={1}
+                  max={100}
+                  step="0.5"
+                  value={marginInput}
+                  onChange={(e) => setMarginInput(e.target.value)}
+                  style={{ width: 84 }}
+                />
+              </label>
+              <button type="submit" className="btn-secondary" disabled={busy}>
+                Update
+              </button>
+            </form>
+          )}
+        </div>
       }
     >
+      {viewTab === 'qr' && initialQrAnalytics ? (
+        <QrGrowthDashboard initialAnalytics={initialQrAnalytics} />
+      ) : (
+        <>
       {data.note && (
         <div className="banner-warn" role="status">
           {data.note}
@@ -534,6 +580,8 @@ export default function GrowthClient({
           also move daily sales, so budget changes are capped at ±20% per step.
         </p>
       </section>
+        </>
+      )}
     </AppShell>
   );
 }

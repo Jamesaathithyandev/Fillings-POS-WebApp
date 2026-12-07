@@ -3,6 +3,7 @@
 import './counter.css';
 import { KitchenTicket, sampleWorkspace } from './CounterTickets';
 import { usePackaging } from './PackagingSettings';
+import QrOrderInsightsCard from './QrOrderInsightsCard';
 import { CategoryIcon, ProductImage, SearchBar, PagedItems, navigateTabs } from './WorkspaceUI';
 
 import { useEffect, useRef, useState } from 'react';
@@ -11,12 +12,22 @@ import AppShell, { formatInr } from '@/components/AppShell';
 import ReceiptPreview from '@/components/ReceiptPreview';
 import type { CustomerProfile } from '@/backend/modules/customers/types';
 import type { MenuItemView } from '@/backend/modules/menu/types';
+import type { MascotSuggestionMeta } from '@/backend/modules/qrManagement/types';
+import {
+  buildKotLineKey,
+  computeKotDelta,
+  type KitchenStatus,
+  type KotDeltaResult,
+  type KotLineSnapshot,
+} from '@/backend/modules/sales/qrIntegration';
 import type {
   DiscountType,
   HeldOrderView,
   OrderType,
   PaymentTender,
+  SalesAddonSnapshot,
   SalesBillView,
+  SalesComboSnapshot,
   SalesWorkspacePayload,
   WalkInDayStatus,
 } from '@/backend/modules/sales/types';
@@ -31,9 +42,18 @@ interface CartLine {
   sizeLabel: string | null;
   addonIds: string[];
   addonLabels: string[];
+  addonsSnapshot?: SalesAddonSnapshot[];
+  slotChoiceIds?: Record<string, string>;
+  comboComponentsSnapshot?: SalesComboSnapshot[];
+  summaryText?: string;
   prepNote: string;
   quantity: number;
   unitPricePaise: number;
+  agreedUnitPricePaise?: number;
+  regularUnitPricePaise?: number;
+  offerId?: string | null;
+  offerHeadline?: string | null;
+  mascotMeta?: MascotSuggestionMeta | null;
 }
 
 function normalize10Digits(raw: string): string {
@@ -43,7 +63,13 @@ function normalize10Digits(raw: string): string {
   return digits;
 }
 
-export default function SalesClient({ initialData }: { initialData: SalesWorkspacePayload }) {
+export default function SalesClient({
+  initialData,
+  initialTab = 'new',
+}: {
+  initialData: SalesWorkspacePayload;
+  initialTab?: CounterTab;
+}) {
   const [sample, setSample] = useState(
     !initialData.menuItems.length && !initialData.heldOrders.length && !initialData.bills.length,
   );
@@ -51,6 +77,7 @@ export default function SalesClient({ initialData }: { initialData: SalesWorkspa
     <Counter
       key={String(sample)}
       sample={sample}
+      initialTab={initialTab}
       switchMode={() => setSample(!sample)}
       initialData={sample ? sampleWorkspace(initialData) : initialData}
     />
@@ -60,21 +87,31 @@ export default function SalesClient({ initialData }: { initialData: SalesWorkspa
 function Counter({
   initialData,
   sample,
+  initialTab = 'new',
   switchMode,
 }: {
   initialData: SalesWorkspacePayload;
   sample: boolean;
+  initialTab?: CounterTab;
   switchMode: () => void;
 }) {
   const { options, scope } = usePackaging();
   const [draftId, setDraftId] = useState(() => crypto.randomUUID());
   const [ticketLabel, setTicketLabel] = useState('');
   const [heldVersion, setHeldVersion] = useState<string>();
-  const [printJob, setPrintJob] = useState<{ both: boolean; updated: boolean; label: string } | null>(null);
+  const [printJob, setPrintJob] = useState<{
+    both: boolean;
+    updated: boolean;
+    label: string;
+    delta: KotDeltaResult | null;
+    heldOrderId?: string;
+    heldVersion?: string;
+    currentKotLines?: KotLineSnapshot[];
+  } | null>(null);
   const router = useRouter();
   const [data, setData] = useState<SalesWorkspacePayload>(initialData);
   const [businessDate, setBusinessDate] = useState(initialData.businessDate);
-  const [activeTab, setActiveTab] = useState<CounterTab>('new');
+  const [activeTab, setActiveTab] = useState<CounterTab>(initialTab);
   const [mobileCartOpen, setMobileCartOpen] = useState(false);
 
   const [search, setSearch] = useState('');
@@ -418,7 +455,28 @@ function Counter({
       ? Math.max(0, cashReceivedPaise - payableTotalPaise)
       : 0;
 
+  // Non-destructive background polling so incoming QR orders and guest additions
+  // appear immediately in Sales & Orders without overwriting an open cashier draft.
+  useEffect(() => {
+    if (sample) return;
+    const poll = () => {
+      if (document.visibilityState !== 'visible' || busy) return;
+      void refreshWorkspace(businessDate);
+    };
+    const timer = window.setInterval(poll, 4000);
+    window.addEventListener('focus', poll);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('focus', poll);
+    };
+  }, [sample, businessDate, busy]);
+
   function snapshot(id: string, number: string): SalesBillView {
+    const activeHeld = data.heldOrders.find((h) => h.id === id);
+    const regularSubtotalPaise = cart.reduce(
+      (sum, l) => sum + Math.max(l.unitPricePaise, l.regularUnitPricePaise ?? l.unitPricePaise) * l.quantity,
+      0,
+    );
     return {
       id,
       billNumber: number,
@@ -429,6 +487,7 @@ function Counter({
       customerPhone: phoneInput || null,
       orderType,
       subtotalPaise: itemSubtotalPaise,
+      regularSubtotalPaise,
       discountType,
       discountInput: rawDiscInput,
       discountPaise,
@@ -438,6 +497,9 @@ function Counter({
       changePaise,
       loyaltyPointsRedeemed: redeemPoints,
       loyaltyDiscountPaise,
+      orderSource: activeHeld?.orderSource ?? 'counter',
+      guestInsight: activeHeld?.guestInsight ?? null,
+      approvedCustomerDiscount: activeHeld?.approvedCustomerDiscount ?? null,
       totalPaise: payableTotalPaise,
       status: 'paid',
       paidAt: new Date().toISOString(),
@@ -448,11 +510,15 @@ function Counter({
         sizeId: l.sizeId,
         itemName: l.itemName,
         sizeLabel: l.sizeLabel,
-        addons: data.addons.filter((a) => l.addonIds.includes(a.id)),
-        comboComponents: data.menuItems.find((i) => i.id === l.itemId)?.comboComponents ?? [],
+        addons: l.addonsSnapshot ?? data.addons.filter((a) => l.addonIds.includes(a.id)),
+        comboComponents:
+          l.comboComponentsSnapshot ??
+          data.menuItems.find((i) => i.id === l.itemId)?.comboComponents ??
+          [],
         prepNote: l.prepNote,
         quantity: l.quantity,
         unitPricePaise: l.unitPricePaise,
+        regularUnitPricePaise: l.regularUnitPricePaise ?? l.unitPricePaise,
         lineTotalPaise: l.quantity * l.unitPricePaise,
       })),
     };
@@ -473,7 +539,14 @@ function Counter({
       setErrorMsg('Wait for packaging settings to load, or refresh the counter.');
       return false;
     }
-    if (cart.some((l) => !data.menuItems.find((i) => i.id === l.itemId)?.isEffectivelyAvailable)) {
+    if (
+      cart.some(
+        (l) =>
+          l.agreedUnitPricePaise === undefined &&
+          !l.itemId.startsWith('daily-pick:') &&
+          !data.menuItems.find((i) => i.id === l.itemId)?.isEffectivelyAvailable,
+      )
+    ) {
       setErrorMsg('Remove or replace unavailable items before saving.');
       return false;
     }
@@ -549,9 +622,15 @@ function Counter({
             itemId: l.itemId,
             sizeId: l.sizeId,
             addonIds: l.addonIds,
+            slotChoiceIds: l.slotChoiceIds,
             quantity: l.quantity,
             prepNote: l.prepNote,
             expectedUnitPricePaise: l.unitPricePaise,
+            agreedUnitPricePaise: l.agreedUnitPricePaise,
+            regularUnitPricePaise: l.regularUnitPricePaise,
+            offerId: l.offerId ?? null,
+            offerHeadline: l.offerHeadline ?? null,
+            mascotMeta: l.mascotMeta ?? null,
           })),
         }),
       });
@@ -624,10 +703,20 @@ function Counter({
           itemId: l.itemId,
           itemName: l.itemName,
           sizeId: l.sizeId,
+          sizeLabel: l.sizeLabel,
           addonIds: l.addonIds,
+          addonsSnapshot: l.addonsSnapshot,
+          slotChoiceIds: l.slotChoiceIds,
+          comboComponentsSnapshot: l.comboComponentsSnapshot,
+          summaryText: l.summaryText,
           quantity: l.quantity,
           prepNote: l.prepNote,
           expectedUnitPricePaise: l.unitPricePaise,
+          agreedUnitPricePaise: l.agreedUnitPricePaise,
+          regularUnitPricePaise: l.regularUnitPricePaise,
+          offerId: l.offerId ?? null,
+          offerHeadline: l.offerHeadline ?? null,
+          mascotMeta: l.mascotMeta ?? null,
         })),
       };
       let held: HeldOrderView;
@@ -649,14 +738,83 @@ function Counter({
         heldOrders: [held, ...prev.heldOrders.filter((h) => h.id !== held.id)],
       }));
       setStatusMsg(
-        `Saved ${held.ticketLabel} · #${held.id.slice(-6).toUpperCase()} in Orders. Still active and unpaid.`,
+        `Saved ${held.ticketLabel} · ${held.orderNumber || '#' + held.id.slice(-6).toUpperCase()} in Orders. Still active and unpaid.`,
       );
       if (print) {
+        const currentKotLines: KotLineSnapshot[] = cart.map((l) => ({
+          lineKey: buildKotLineKey({
+            itemId: l.itemId,
+            sizeId: l.sizeId,
+            addonIds: l.addonIds,
+            slotChoiceIds: l.slotChoiceIds,
+            comboComponents: l.comboComponentsSnapshot,
+            prepNote: l.prepNote,
+          }),
+          itemName: l.itemName,
+          sizeLabel: l.sizeLabel,
+          addons: l.addonsSnapshot ?? data.addons.filter((a) => l.addonIds.includes(a.id)),
+          comboComponents:
+            l.comboComponentsSnapshot ??
+            data.menuItems.find((i) => i.id === l.itemId)?.comboComponents ??
+            [],
+          prepNote: l.prepNote,
+          quantity: l.quantity,
+        }));
+        const delta = computeKotDelta({
+          currentLines: currentKotLines,
+          printedLines: held.kotPrintedLines ?? [],
+          kotPrintCount: held.kotPrintCount ?? 0,
+        });
+
+        let finalVersion = held.updatedAt;
+        if (!sample && delta.mode !== 'none') {
+          const kRes = await fetch(`/api/sales/held/${encodeURIComponent(held.id)}/kitchen`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              heldVersion: held.updatedAt,
+              printedLines: currentKotLines,
+            }),
+          });
+          if (kRes.ok) {
+            const kj = (await kRes.json()) as {
+              kotPrintCount: number;
+              kotPrintedLines: KotLineSnapshot[];
+              hasUnprintedChanges: boolean;
+              updatedAt: string;
+            };
+            finalVersion = kj.updatedAt;
+            setData((prev) => ({
+              ...prev,
+              heldOrders: prev.heldOrders.map((o) =>
+                o.id === held.id
+                  ? {
+                      ...o,
+                      kotPrintCount: kj.kotPrintCount,
+                      kotPrintedLines: kj.kotPrintedLines,
+                      hasUnprintedChanges: kj.hasUnprintedChanges,
+                      lastGuestNote: '',
+                      updatedAt: kj.updatedAt,
+                    }
+                  : o,
+              ),
+            }));
+          }
+        }
+
         setActiveHeldId(held.id);
-        setHeldVersion(held.updatedAt);
+        setHeldVersion(finalVersion);
         setStaleChanges([]);
-        setPrintJob({ both: print === 'both', updated: !!activeHeldId, label: held.ticketLabel });
-        setReceiptBill(snapshot(held.id, held.id.slice(-6).toUpperCase()));
+        setPrintJob({
+          both: print === 'both',
+          updated: (held.kotPrintCount ?? 0) > 0,
+          label: held.ticketLabel,
+          delta,
+          heldOrderId: held.id,
+          heldVersion: finalVersion,
+          currentKotLines,
+        });
+        setReceiptBill(snapshot(held.id, held.orderNumber || held.id.slice(-6).toUpperCase()));
       } else {
         resetOrder();
         setMobileCartOpen(false);
@@ -668,8 +826,11 @@ function Counter({
     }
   }
 
-  async function handleResumeHeld(held: HeldOrderView) {
-    if (busy || (cart.length && !window.confirm('Open the saved order and replace unsaved counter changes?')))
+  async function handleResumeHeld(held: HeldOrderView, skipConfirm = false) {
+    if (
+      busy ||
+      (!skipConfirm && cart.length && !window.confirm('Open the saved order and replace unsaved counter changes?'))
+    )
       return;
     setBusy(true);
     setErrorMsg(null);
@@ -718,6 +879,33 @@ function Counter({
 
       const rebuilt: CartLine[] = [];
       for (const line of h.items) {
+        if (typeof line.agreedUnitPricePaise === 'number' || line.itemId.startsWith('daily-pick:')) {
+          const chosenAddons = line.addonsSnapshot ?? [];
+          const cleanNote = (line.prepNote ?? '').trim();
+          rebuilt.push({
+            key: buildKotLineKey(line),
+            itemId: line.itemId,
+            itemName: line.itemName || 'QR Item',
+            sizeId: line.sizeId ?? null,
+            sizeLabel: line.sizeLabel ?? null,
+            addonIds: line.addonIds ?? [],
+            addonLabels: chosenAddons.map((a) => a.name),
+            addonsSnapshot: chosenAddons,
+            slotChoiceIds: line.slotChoiceIds,
+            comboComponentsSnapshot: line.comboComponentsSnapshot,
+            summaryText: line.summaryText,
+            prepNote: cleanNote,
+            quantity: line.quantity,
+            unitPricePaise: line.agreedUnitPricePaise ?? line.expectedUnitPricePaise ?? 0,
+            agreedUnitPricePaise: line.agreedUnitPricePaise ?? line.expectedUnitPricePaise ?? 0,
+            regularUnitPricePaise: line.regularUnitPricePaise ?? line.expectedUnitPricePaise ?? 0,
+            offerId: line.offerId ?? null,
+            offerHeadline: line.offerHeadline ?? null,
+            mascotMeta: line.mascotMeta ?? null,
+          });
+          continue;
+        }
+
         const item = latest.menuItems.find((i) => i.id === line.itemId);
         if (!item || !item.isEffectivelyAvailable) {
           rebuilt.push({
@@ -761,9 +949,105 @@ function Counter({
       }
       resetIdempotencyKey();
       setActiveTab('new');
-      setStatusMsg(`Resumed "${h.ticketLabel}".`);
+      setStatusMsg(`Resumed "${h.ticketLabel}" (${h.orderNumber || '#' + h.id.slice(-6).toUpperCase()}).`);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Resume failed.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleParkDraftAndOpenQr(qrOrder: HeldOrderView) {
+    if (busy || sample) return;
+    setBusy(true);
+    setErrorMsg(null);
+    try {
+      if (cart.length > 0 && !activeHeldId) {
+        const res = await fetch('/api/sales/held', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            draftId,
+            ticketLabel: ticketLabel.trim() || nameInput.trim() || 'Counter Draft',
+            businessDate,
+            orderType,
+            packagingChargePaise,
+            discountType,
+            discountInput: rawDiscInput,
+            customerId: linkedCustomer?.id ?? null,
+            customerDraft: { phone: phoneInput, name: nameInput, address: addressInput, notes: notesInput },
+            estimatedTotalPaise: payableTotalPaise,
+            items: cart.map((l) => ({
+              itemId: l.itemId,
+              itemName: l.itemName,
+              sizeId: l.sizeId,
+              addonIds: l.addonIds,
+              quantity: l.quantity,
+              prepNote: l.prepNote,
+              expectedUnitPricePaise: l.unitPricePaise,
+            })),
+          }),
+        });
+        if (!res.ok) throw new Error('Could not save your current counter draft first.');
+      }
+      setBusy(false);
+      await handleResumeHeld(qrOrder, true);
+    } catch (err) {
+      setBusy(false);
+      setErrorMsg(err instanceof Error ? err.message : 'Could not switch orders.');
+    }
+  }
+
+  async function handleApplyQrDiscount(ruleId: string | null, reason: string) {
+    if (!activeHeldId || !heldVersion || sample) return;
+    setBusy(true);
+    setErrorMsg(null);
+    try {
+      const res = await fetch(`/api/sales/held/${encodeURIComponent(activeHeldId)}/discount`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ heldVersion, ruleId, approvedReason: reason }),
+      });
+      const body = (await res.json().catch(() => ({}))) as {
+        error?: string;
+        updatedAt?: string;
+        discountType?: DiscountType;
+        discountInput?: number;
+      };
+      if (!res.ok) throw new Error(body.error || 'Could not apply discount.');
+      if (body.updatedAt) setHeldVersion(body.updatedAt);
+      if (body.discountType) setDiscountType(body.discountType);
+      setDiscountInputStr(body.discountInput && body.discountInput > 0 ? String(body.discountInput) : '');
+      resetIdempotencyKey();
+      await refreshWorkspace();
+      setStatusMsg(ruleId ? 'Approved customer discount applied to order.' : 'Customer discount removed.');
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Discount action failed.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleUpdateKitchenStatus(nextStatus: KitchenStatus, cancelReason?: string) {
+    if (!activeHeldId || !heldVersion || sample) return;
+    setBusy(true);
+    setErrorMsg(null);
+    try {
+      const res = await fetch(`/api/sales/held/${encodeURIComponent(activeHeldId)}/kitchen`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ heldVersion, kitchenStatus: nextStatus, cancelReason }),
+      });
+      const body = (await res.json().catch(() => ({}))) as {
+        error?: string;
+        updatedAt?: string;
+      };
+      if (!res.ok) throw new Error(body.error || 'Could not update kitchen status.');
+      if (body.updatedAt) setHeldVersion(body.updatedAt);
+      await refreshWorkspace();
+      setStatusMsg(`Order marked ${nextStatus}.`);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Status update failed.');
     } finally {
       setBusy(false);
     }
@@ -967,6 +1251,106 @@ function Counter({
         </div>
       )}
 
+      {/* Non-destructive live QR order & guest-update alerts */}
+      {(() => {
+        const activeHeld = activeHeldId ? data.heldOrders.find((h) => h.id === activeHeldId) : undefined;
+        const incomingAlerts = data.heldOrders.filter(
+          (h) =>
+            h.orderSource === 'qr' &&
+            h.kitchenStatus !== 'cancelled' &&
+            h.id !== activeHeldId &&
+            (h.kotPrintCount === 0 || h.hasUnprintedChanges),
+        );
+        return (
+          <>
+            {activeHeld && heldVersion && activeHeld.updatedAt !== heldVersion && (
+              <div
+                role="alert"
+                className="alert-banner warn"
+                style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}
+              >
+                <span>
+                  <strong>Guest updated open bill:</strong>{' '}
+                  {activeHeld.lastGuestNote || 'Items were added on phone.'} Reload before printing or closing.
+                </span>
+                <button
+                  type="button"
+                  className="btn-primary"
+                  style={{ minHeight: 32, padding: '4px 12px', fontSize: '0.8rem' }}
+                  onClick={() => void handleResumeHeld(activeHeld, true)}
+                >
+                  Sync Latest Order
+                </button>
+              </div>
+            )}
+
+            {incomingAlerts.map((qr) => (
+              <div
+                key={qr.id}
+                role="status"
+                className="alert-banner info"
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  gap: 10,
+                  flexWrap: 'wrap',
+                  borderLeft: '4px solid var(--accent)',
+                }}
+              >
+                <div>
+                  <span
+                    style={{
+                      background: 'var(--accent)',
+                      color: '#fff',
+                      fontSize: '0.72rem',
+                      fontWeight: 800,
+                      padding: '2px 8px',
+                      borderRadius: 999,
+                      marginRight: 8,
+                    }}
+                  >
+                    {(qr.kotPrintCount ?? 0) === 0 ? 'New QR order' : 'Guest added items'}
+                  </span>
+                  <strong>
+                    {qr.orderNumber || qr.ticketLabel} · {qr.ticketLabel}
+                  </strong>{' '}
+                  · {qr.items.reduce((s, l) => s + l.quantity, 0)} item(s) ·{' '}
+                  <strong>{formatInr(qr.estimatedTotalPaise)}</strong>
+                  {qr.lastGuestNote && (
+                    <span style={{ color: 'var(--muted)', fontSize: '0.8rem', marginLeft: 8 }}>
+                      ({qr.lastGuestNote})
+                    </span>
+                  )}
+                </div>
+                <div style={{ display: 'flex', gap: 8 }}>
+                  {cart.length > 0 && !activeHeldId && (
+                    <button
+                      type="button"
+                      className="btn-primary"
+                      style={{ minHeight: 32, padding: '4px 12px', fontSize: '0.78rem' }}
+                      disabled={busy}
+                      onClick={() => void handleParkDraftAndOpenQr(qr)}
+                    >
+                      Save Current Draft &amp; Open
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className={cart.length > 0 && !activeHeldId ? 'btn-secondary' : 'btn-primary'}
+                    style={{ minHeight: 32, padding: '4px 12px', fontSize: '0.78rem' }}
+                    disabled={busy}
+                    onClick={() => void handleResumeHeld(qr)}
+                  >
+                    Open
+                  </button>
+                </div>
+              </div>
+            ))}
+          </>
+        );
+      })()}
+
       {activeTab === 'new' && (
         <div className="pos-workspace counter-layout" inert={busy} aria-busy={busy}>
           {/* Left: Product List & Held Queue */}
@@ -987,6 +1371,21 @@ function Counter({
                 View orders →
               </button>
             </header>
+            {(() => {
+              const openQr = activeHeldId
+                ? data.heldOrders.find((h) => h.id === activeHeldId && h.orderSource === 'qr')
+                : undefined;
+              return openQr ? (
+                <div style={{ marginBottom: 10 }}>
+                  <QrOrderInsightsCard
+                    heldOrder={openQr}
+                    busy={busy}
+                    onApplyDiscount={handleApplyQrDiscount}
+                    onUpdateStatus={handleUpdateKitchenStatus}
+                  />
+                </div>
+              ) : null;
+            })()}
             <div className="pos-toolbar">
               <SearchBar
                 id="sales-search"
@@ -1728,10 +2127,28 @@ function Counter({
                   }}
                 >
                   <div>
-                    <strong>
-                      {h.ticketLabel} · #{h.id.slice(-6).toUpperCase()}
-                    </strong>{' '}
-                    · {h.orderType === 'takeaway' ? 'Takeaway' : 'Dine-in'}
+                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+                      {h.orderSource === 'qr' && (
+                        <span className="status-pill pill-accent" style={{ fontSize: '0.68rem', padding: '1px 7px' }}>
+                          QR
+                        </span>
+                      )}
+                      <strong>
+                        {h.orderNumber ? `${h.orderNumber} · ` : ''}
+                        {h.ticketLabel} · #{h.id.slice(-6).toUpperCase()}
+                      </strong>{' '}
+                      · {h.orderType === 'takeaway' ? 'Takeaway' : 'Dine-in'}
+                      {h.kitchenStatus && (
+                        <span className="status-pill pill-muted" style={{ fontSize: '0.68rem', padding: '1px 7px', textTransform: 'capitalize' }}>
+                          {h.kitchenStatus}
+                        </span>
+                      )}
+                      {h.hasUnprintedChanges && (
+                        <span className="status-pill pill-warn" style={{ fontSize: '0.68rem', padding: '1px 7px' }}>
+                          Needs KOT
+                        </span>
+                      )}
+                    </div>
                     <div className="attention-item-detail">
                       {h.items.reduce((s, l) => s + l.quantity, 0)} item(s) · Est.{' '}
                       {formatInr(h.estimatedTotalPaise)} ·{' '}
@@ -1740,6 +2157,9 @@ function Counter({
                         hour: '2-digit',
                         minute: '2-digit',
                       })}
+                      {h.guestInsight?.firstVisit?.status === 'first_visit' && ' · First visit (self-reported)'}
+                      {h.guestInsight?.discovery?.labelSnapshot &&
+                        ` · ${h.guestInsight.discovery.labelSnapshot}`}
                     </div>
                   </div>
                   <div style={{ display: 'flex', gap: 8 }}>
@@ -2022,7 +2442,58 @@ function Counter({
             {printJob ? (printJob.both ? 'Kitchen ticket and unpaid bill' : 'Kitchen ticket') : 'Receipt'} ·{' '}
             {receiptBill?.billNumber}
           </h1>
-          <div style={{ display: 'flex', gap: 8 }}>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            {printJob && printJob.delta && printJob.delta.mode !== 'reprint' && (
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={() =>
+                  setPrintJob((pj) =>
+                    pj && pj.currentKotLines
+                      ? {
+                          ...pj,
+                          delta: computeKotDelta({
+                            currentLines: pj.currentKotLines,
+                            printedLines: pj.currentKotLines,
+                            kotPrintCount: 1,
+                            forceFullReprint: true,
+                          }),
+                        }
+                      : pj,
+                  )
+                }
+              >
+                Deliberate Full Reprint
+              </button>
+            )}
+            {printJob && printJob.heldOrderId && printJob.heldVersion && !sample && (
+              <button
+                type="button"
+                className="btn-danger"
+                onClick={async () => {
+                  const res = await fetch(
+                    `/api/sales/held/${encodeURIComponent(printJob.heldOrderId!)}/kitchen`,
+                    {
+                      method: 'POST',
+                      headers: { 'Content-Type': 'application/json' },
+                      body: JSON.stringify({
+                        heldVersion: printJob.heldVersion,
+                        markPrintFailed: true,
+                      }),
+                    },
+                  );
+                  if (res.ok) {
+                    const j = (await res.json()) as { updatedAt: string };
+                    setHeldVersion(j.updatedAt);
+                    setErrorMsg('Print marked as NOT sent — tap Print KOT to retry safely.');
+                    setReceiptBill(null);
+                    await refreshWorkspace();
+                  }
+                }}
+              >
+                Print Failed? Retry Later
+              </button>
+            )}
             <button type="button" className="btn-primary" onClick={() => window.print()}>
               Print ({data.receiptSettings.paperWidth})
             </button>
@@ -2039,6 +2510,7 @@ function Counter({
               sample={sample}
               updated={printJob.updated}
               label={printJob.label}
+              delta={printJob.delta}
             />
           )}
           {receiptBill && (!printJob || printJob.both) && (

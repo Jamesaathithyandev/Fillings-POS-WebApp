@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { requireOwner } from '../../auth/routes';
 import { getPostgresPool } from '../../database';
+import { getQrGrowthAnalytics } from './qrAnalytics';
 import {
   createAdCampaign,
   deleteAdCampaign,
@@ -14,6 +15,19 @@ export function createGrowthRouter(): Router {
 
   router.get('/', async (_req, res) => {
     const payload = await getGrowthWorkspace(getPostgresPool());
+    res.json(payload);
+  });
+
+  router.get('/qr', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const preset = typeof req.query.preset === 'string' ? req.query.preset : undefined;
+    const fromDate = typeof req.query.from === 'string' ? req.query.from : undefined;
+    const toDate = typeof req.query.to === 'string' ? req.query.to : undefined;
+    const payload = await getQrGrowthAnalytics(getPostgresPool(), {
+      preset,
+      fromDate,
+      toDate,
+    });
     res.json(payload);
   });
 
