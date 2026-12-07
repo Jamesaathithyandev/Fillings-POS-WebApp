@@ -52,7 +52,7 @@ export default function ReceiptPreview({
   };
   const align = settings.headerAlignment === 'left' ? 'left' : 'center';
   const istTime = formatIstTime(bill.paidAt);
-  const logoSize = settings.paperWidth === '58mm' ? 38 : 46;
+  const logoSize = settings.paperWidth === '58mm' ? 76 : 96;
 
   return (
     <div
@@ -66,12 +66,12 @@ export default function ReceiptPreview({
           style={{
             display: 'flex',
             justifyContent: align === 'left' ? 'flex-start' : 'center',
-            marginTop: -2,
-            marginBottom: 2,
+            marginTop: 0,
+            marginBottom: 4,
           }}
         >
           <img
-            src="/design/fillings-seal.png"
+            src="/design/qr/07-Seal.svg"
             alt={settings.storeName || 'Fillings Cafe'}
             width={logoSize}
             height={logoSize}
@@ -80,7 +80,7 @@ export default function ReceiptPreview({
               height: logoSize,
               objectFit: 'contain',
               display: 'block',
-              filter: 'grayscale(100%) contrast(175%)',
+              filter: 'grayscale(100%) brightness(115%) contrast(320%)',
             }}
           />
         </div>

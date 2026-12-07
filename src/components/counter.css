@@ -1,6 +1,6 @@
 /* Menu and order ticket share the available counter width. */
 .counter-layout {
-  grid-template-columns: minmax(0, 1fr) minmax(330px, 35%);
+  grid-template-columns: minmax(0, 1fr) minmax(360px, 39%);
   align-items: stretch;
 }
 .counter-menu-head,
@@ -113,13 +113,13 @@
   font-size: 0.8rem;
 }
 .counter-layout .bill-line {
-  padding: 6px 8px;
+  padding: 8px 10px;
 }
 .counter-layout .empty-box {
   text-align: center;
   background: var(--surface-warm);
-  padding: 10px;
-  font-size: 0.82rem;
+  padding: 18px 12px;
+  font-size: 0.85rem;
 }
 .customer-pop-wrap {
   position: relative;
@@ -186,10 +186,16 @@
   }
   .counter-layout .pos-cart-panel {
     height: 100%;
-    justify-content: space-between;
+    max-block-size: none;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    justify-content: flex-start;
   }
   .counter-layout .counter-cart-scroll {
-    flex: 1 1 auto;
+    flex: 1 0 auto;
+    min-height: clamp(160px, 28dvh, 380px);
+    max-height: 46dvh;
+    overflow-y: auto;
   }
 }
 .kitchen-ticket h2 {

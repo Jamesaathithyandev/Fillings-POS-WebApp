@@ -1626,21 +1626,56 @@ function Counter({
           {/* Right: Persistent Current order Drawer */}
           <aside className="context-rail" id="current-order" tabIndex={-1} aria-label="Current order">
             <section className="panel pos-cart-panel">
-              <div className="panel-header" style={{ marginBottom: 0 }}>
-                <div>
-                  <h2 className="panel-title">Current order</h2>
-                  <p className="panel-sub">
-                    {activeHeldId
-                      ? `${ticketLabel || 'Active tab'} · #${activeHeldId.slice(-6).toUpperCase()} · Active & open`
-                      : `${totalItemCount} item(s) in order`}
-                  </p>
+              <div className="panel-header" style={{ marginBottom: 0, gap: 8, flexWrap: 'wrap' }}>
+                <div style={{ minWidth: 0 }}>
+                  <h2 className="panel-title">
+                    Current order{' '}
+                    <span style={{ fontWeight: 600, fontSize: '0.78rem', color: 'var(--ink-muted)' }}>
+                      ({totalItemCount} {totalItemCount === 1 ? 'item' : 'items'})
+                    </span>
+                  </h2>
+                  {activeHeldId && (
+                    <p className="panel-sub" style={{ color: 'var(--accent-deep)', fontWeight: 600 }}>
+                      {ticketLabel || 'Active tab'} · #{activeHeldId.slice(-6).toUpperCase()} · Active &amp; open
+                    </p>
+                  )}
                 </div>
-                <div style={{ display: 'flex', gap: 6 }}>
+                <div style={{ display: 'flex', gap: 6, alignItems: 'center', marginLeft: 'auto' }}>
+                  <fieldset
+                    className="mode-toggle"
+                    aria-label="Service type"
+                    style={{ width: 'auto', padding: 2, gap: 2 }}
+                  >
+                    <button
+                      type="button"
+                      className={`mode-btn${orderType === 'dine_in' ? ' active' : ''}`}
+                      style={{ padding: '4px 9px', fontSize: '0.75rem', minHeight: 28 }}
+                      onClick={() => {
+                        setOrderType('dine_in');
+                        setPackagingRupees('0');
+                        resetIdempotencyKey();
+                      }}
+                    >
+                      Dine-in
+                    </button>
+                    <button
+                      type="button"
+                      className={`mode-btn${orderType === 'takeaway' ? ' active' : ''}`}
+                      style={{ padding: '4px 9px', fontSize: '0.75rem', minHeight: 28 }}
+                      onClick={() => {
+                        setOrderType('takeaway');
+                        setPackagingRupees('0');
+                        resetIdempotencyKey();
+                      }}
+                    >
+                      Takeaway
+                    </button>
+                  </fieldset>
                   {mobileCartOpen && (
                     <button
                       type="button"
                       className="link-btn"
-                      style={{ minHeight: 32, padding: '4px 10px' }}
+                      style={{ minHeight: 30, padding: '3px 8px', fontSize: '0.76rem' }}
                       onClick={() => jumpToOrder(false)}
                     >
                       Menu
@@ -1650,7 +1685,7 @@ function Counter({
                     <button
                       type="button"
                       className="btn-danger"
-                      style={{ minHeight: 32, padding: '4px 10px', fontSize: '0.76rem' }}
+                      style={{ minHeight: 30, padding: '3px 8px', fontSize: '0.74rem' }}
                       onClick={() => {
                         if (!cart.length) {
                           resetOrder();
@@ -1670,33 +1705,6 @@ function Counter({
                   )}
                 </div>
               </div>
-
-              <fieldset className="mode-toggle" aria-label="Service type" style={{ width: '100%' }}>
-                <button
-                  type="button"
-                  className={`mode-btn${orderType === 'dine_in' ? ' active' : ''}`}
-                  style={{ flex: 1 }}
-                  onClick={() => {
-                    setOrderType('dine_in');
-                    setPackagingRupees('0');
-                    resetIdempotencyKey();
-                  }}
-                >
-                  Dine-in
-                </button>
-                <button
-                  type="button"
-                  className={`mode-btn${orderType === 'takeaway' ? ' active' : ''}`}
-                  style={{ flex: 1 }}
-                  onClick={() => {
-                    setOrderType('takeaway');
-                    setPackagingRupees('0');
-                    resetIdempotencyKey();
-                  }}
-                >
-                  Takeaway
-                </button>
-              </fieldset>
 
               {/* Cart Items */}
               <div className="counter-cart-scroll">
@@ -1791,48 +1799,41 @@ function Counter({
               <div style={{ display: 'flex', flexDirection: 'column', gap: 7, flexShrink: 0 }}>
                 {/* Customer Box with Phone & Name Pop-down */}
                 <div className="customer-pop-wrap">
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <span style={{ fontSize: '0.74rem', fontWeight: 700, color: 'var(--ink-secondary)' }}>
-                      Customer
-                    </span>
-                    {linkedCustomer || phoneInput || nameInput ? (
+                  {(linkedCustomer || phoneInput || nameInput) && (
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <span style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--ink-secondary)' }}>
+                        Customer
+                      </span>
                       <button
                         type="button"
                         className="link-btn"
                         onClick={clearCustomerDraft}
-                        style={{ minHeight: 22, padding: '1px 7px', fontSize: '0.68rem' }}
+                        style={{ minHeight: 20, padding: '1px 6px', fontSize: '0.68rem' }}
                       >
                         Switch to Guest
                       </button>
-                    ) : (
-                      <span
-                        className="status-pill pill-muted"
-                        style={{ fontSize: '0.66rem', padding: '1px 6px' }}
-                      >
-                        Guest checkout
-                      </span>
-                    )}
-                  </div>
+                    </div>
+                  )}
 
                   <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
                     <input
                       type="tel"
                       inputMode="numeric"
-                      placeholder="Phone (10 digits)"
+                      placeholder="Guest phone (optional)"
                       aria-label="Customer phone"
                       value={phoneInput}
                       onChange={(e) => handlePhoneChange(e.target.value)}
                       className="field-input"
-                      style={{ minHeight: 33, padding: '4px 8px', fontSize: '0.8rem' }}
+                      style={{ minHeight: 32, padding: '3px 8px', fontSize: '0.78rem' }}
                     />
                     <input
                       type="text"
-                      placeholder="Customer name"
+                      placeholder="Guest name"
                       aria-label="Customer name"
                       value={nameInput}
                       onChange={(e) => handleNameChange(e.target.value)}
                       className="field-input"
-                      style={{ minHeight: 33, padding: '4px 8px', fontSize: '0.8rem' }}
+                      style={{ minHeight: 32, padding: '3px 8px', fontSize: '0.78rem' }}
                     />
                   </div>
 
@@ -2069,10 +2070,12 @@ function Counter({
 
                 {/* Payment Summary */}
                 <div style={{ borderTop: '1px solid var(--border)', paddingTop: 4 }}>
-                  <div className="metric-row" style={{ padding: '2px 0', fontSize: '0.8rem' }}>
-                    <span>Item Subtotal</span>
-                    <span>{formatInr(itemSubtotalPaise)}</span>
-                  </div>
+                  {(discountPaise > 0 || packagingChargePaise > 0 || loyaltyDiscountPaise > 0) && (
+                    <div className="metric-row" style={{ padding: '2px 0', fontSize: '0.8rem' }}>
+                      <span>Item Subtotal</span>
+                      <span>{formatInr(itemSubtotalPaise)}</span>
+                    </div>
+                  )}
                   {discountPaise > 0 && (
                     <div className="metric-row" style={{ padding: '2px 0', fontSize: '0.8rem', color: 'var(--ok)' }}>
                       <span>Discount</span>
