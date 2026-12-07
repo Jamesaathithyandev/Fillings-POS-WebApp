@@ -7,7 +7,7 @@ import type {
   SalesComboSnapshot,
 } from './types';
 
-export type QrDiscountTriggerType = 'first_visit' | 'discovery_source' | 'campaign';
+export type QrDiscountTriggerType = 'first_visit' | 'discovery_source' | 'campaign' | 'promo_code';
 export type KitchenStatus = 'placed' | 'preparing' | 'ready' | 'cancelled';
 
 export interface QrDiscountRule {
@@ -15,6 +15,9 @@ export interface QrDiscountRule {
   name: string;
   triggerType: QrDiscountTriggerType;
   triggerValue: string;
+  attributionChannel?: 'meta' | 'google' | 'local' | '';
+  linkedCampaignId?: string | null;
+  linkedCampaignLabel?: string | null;
   discountType: 'percent' | 'flat';
   discountValue: number;
   minSpendPaise: number;
@@ -30,6 +33,9 @@ export interface ApprovedCustomerDiscount {
   ruleId: string;
   ruleName: string;
   triggerType: QrDiscountTriggerType;
+  promoCode?: string | null;
+  attributionChannel?: string | null;
+  linkedCampaignId?: string | null;
   discountType: 'percent' | 'flat';
   discountValue: number;
   discountPaise: number;
@@ -104,6 +110,7 @@ export interface PublicGuestOrderView {
   packagingChargePaise: number;
   approvedDiscount: {
     ruleName: string;
+    promoCode?: string | null;
     discountPaise: number;
   } | null;
   taxLabel: string;
@@ -241,6 +248,7 @@ export function evaluateEligibleQrDiscounts(params: {
   menuSavingsPaise: number;
   packagingChargePaise?: number;
   todayIst: string;
+  enteredPromoCode?: string | null;
   verifiedCustomerId?: string | null;
   verifiedCustomerRedemptionCounts?: Record<string, number>;
 }): EligibleDiscountEvaluation[] {
@@ -251,19 +259,24 @@ export function evaluateEligibleQrDiscounts(params: {
     menuSavingsPaise,
     packagingChargePaise = 0,
     todayIst,
+    enteredPromoCode,
     verifiedCustomerId,
     verifiedCustomerRedemptionCounts = {},
   } = params;
 
   const evals: EligibleDiscountEvaluation[] = [];
+  const cleanPromoCode = (enteredPromoCode ?? insight?.promoCode ?? '').trim().toUpperCase();
 
   for (const rule of [...rules].sort((a, b) => a.sortOrder - b.sortOrder)) {
     if (!rule.isActive) continue;
     if (rule.expiresDate && todayIst > rule.expiresDate) continue;
 
     let triggerMatches = false;
-    const selfReported = rule.triggerType !== 'campaign';
-    if (insight) {
+    const selfReported = rule.triggerType !== 'campaign' && rule.triggerType !== 'promo_code';
+    if (rule.triggerType === 'promo_code') {
+      triggerMatches =
+        Boolean(cleanPromoCode) && cleanPromoCode === rule.triggerValue.trim().toUpperCase();
+    } else if (insight) {
       if (rule.triggerType === 'first_visit') {
         triggerMatches = insight.firstVisit.status === 'first_visit';
       } else if (rule.triggerType === 'discovery_source') {
@@ -368,6 +381,7 @@ export function reconcileApprovedCustomerDiscount(params: {
     itemSubtotalPaise,
     menuSavingsPaise,
     todayIst,
+    enteredPromoCode: currentApproved.promoCode ?? insight?.promoCode ?? null,
   });
   const matching = evals.find((e) => e.rule.id === currentApproved.ruleId);
   if (!matching || !matching.eligible) {

@@ -72,6 +72,11 @@ export function buildGuestInsightSnapshot(params: {
   qrEntryPoint: QrEntryPoint;
   tableCode: string | null;
   trackedCampaignCode: string | null;
+  promoCode?: string | null;
+  promoRuleId?: string | null;
+  promoRuleName?: string | null;
+  promoChannel?: string | null;
+  promoLinkedCampaignId?: string | null;
   discoveryEnabled: boolean;
   firstVisitEnabled: boolean;
   discoveryState: 'answered' | 'skipped' | 'unanswered';
@@ -81,7 +86,10 @@ export function buildGuestInsightSnapshot(params: {
   firstVisitChoice: 'first_visit' | 'returning' | 'skipped' | 'unanswered';
   knownOptions?: DiscoverySourceOption[];
 }): GuestInsightAttribution {
-  const discoveryState: QuestionResponseState = !params.discoveryEnabled
+  const promoCodeClean = params.promoCode?.trim().toUpperCase() || null;
+  const promoChannelClean = params.promoChannel?.trim() || null;
+
+  let discoveryState: QuestionResponseState = !params.discoveryEnabled
     ? 'disabled'
     : params.discoveryState;
 
@@ -89,7 +97,13 @@ export function buildGuestInsightSnapshot(params: {
   let labelSnapshot: string | null = null;
   let otherText: string | null = null;
 
-  if (discoveryState === 'answered' && params.discoveryOptionId) {
+  if (promoCodeClean && promoChannelClean === 'meta') {
+    const metaOpt = params.knownOptions?.find((o) => o.id === 'src-meta-ad');
+    discoveryState = 'answered';
+    optionId = 'src-meta-ad';
+    labelSnapshot = metaOpt?.label || 'Instagram or Facebook ad';
+    otherText = `Promo: ${promoCodeClean}`;
+  } else if (discoveryState === 'answered' && params.discoveryOptionId) {
     optionId = params.discoveryOptionId;
     const matched = params.knownOptions?.find((o) => o.id === optionId);
     labelSnapshot = params.discoveryLabelSnapshot?.trim() || matched?.label || optionId;
@@ -123,6 +137,15 @@ export function buildGuestInsightSnapshot(params: {
     qrEntryPoint: params.qrEntryPoint,
     tableCode: params.tableCode,
     trackedCampaignCode: params.trackedCampaignCode,
+    ...(promoCodeClean
+      ? {
+          promoCode: promoCodeClean,
+          promoRuleId: params.promoRuleId ?? null,
+          promoRuleName: params.promoRuleName ?? null,
+          promoChannel: promoChannelClean,
+          promoLinkedCampaignId: params.promoLinkedCampaignId ?? null,
+        }
+      : {}),
     discovery: {
       state: discoveryState,
       optionId,
@@ -185,6 +208,18 @@ export function buildCashierCustomerSummary(insight: GuestInsightAttribution): C
 
   if (insight.trackedCampaignCode && insight.tableCode) {
     customerLines.push(`Campaign ${insight.trackedCampaignCode} · Tracked QR link`);
+  }
+
+  if (insight.promoCode) {
+    const channelHint =
+      insight.promoChannel === 'meta'
+        ? 'Meta Campaign → Ads online'
+        : insight.promoChannel === 'google'
+          ? 'Google Campaign'
+          : insight.promoChannel === 'local'
+            ? 'Local / Partner Promo'
+            : 'Campaign Promo';
+    customerLines.push(`Promo code ${insight.promoCode} (${channelHint})`);
   }
 
   if (insight.firstVisit.status === 'first_visit') {

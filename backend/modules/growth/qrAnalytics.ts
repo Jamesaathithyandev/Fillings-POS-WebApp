@@ -53,6 +53,21 @@ export interface QrMascotSuggestionRow {
   orderIds: string[];
 }
 
+export interface QrPromoPerformanceRow {
+  key: string;
+  promoCode: string;
+  ruleName: string;
+  attributionLabel: string;
+  walkinOrders: number;
+  paidOrders: number;
+  unpaidOrders: number;
+  firstVisitWalkins: number;
+  discountGivenPaise: number;
+  netSalesPaise: number;
+  averageBillPaise: number;
+  orderIds: string[];
+}
+
 export interface QrOrderInspectorRow {
   id: string;
   sourceTable: 'sales_bills' | 'sales_held_orders';
@@ -64,6 +79,9 @@ export interface QrOrderInspectorRow {
   entryLabel: string;
   tableCode: string | null;
   trackedCampaignCode: string | null;
+  promoCode: string | null;
+  promoRuleName: string | null;
+  promoChannel: string | null;
   discoveryState: string;
   discoveryOptionId: string | null;
   discoveryLabel: string;
@@ -171,6 +189,7 @@ export interface QrGrowthAnalyticsPayload {
     entryPoints: QrDimensionRow[];
     visitHistory: QrDimensionRow[];
   };
+  promoCodes: QrPromoPerformanceRow[];
   dealsAndCombos: {
     offers: QrDealPerformanceRow[];
     combos: QrDealPerformanceRow[];
@@ -391,6 +410,9 @@ export function computeQrAnalytics(params: {
       entryLabel,
       tableCode: tblCode,
       trackedCampaignCode: campCode,
+      promoCode: b.approvedCustomerDiscount?.promoCode ?? insight?.promoCode ?? null,
+      promoRuleName: b.approvedCustomerDiscount?.ruleName ?? insight?.promoRuleName ?? null,
+      promoChannel: b.approvedCustomerDiscount?.attributionChannel ?? insight?.promoChannel ?? null,
       discoveryState: discState,
       discoveryOptionId: discOptId,
       discoveryLabel,
@@ -473,6 +495,9 @@ export function computeQrAnalytics(params: {
       entryLabel,
       tableCode: tblCode,
       trackedCampaignCode: campCode,
+      promoCode: h.approvedCustomerDiscount?.promoCode ?? insight?.promoCode ?? null,
+      promoRuleName: h.approvedCustomerDiscount?.ruleName ?? insight?.promoRuleName ?? null,
+      promoChannel: h.approvedCustomerDiscount?.attributionChannel ?? insight?.promoChannel ?? null,
       discoveryState: discState,
       discoveryOptionId: discOptId,
       discoveryLabel,
@@ -630,15 +655,26 @@ export function computeQrAnalytics(params: {
   for (const h of heldOrders) rawById.set(h.id, h.guestInsight?.discovery.labelSnapshot ?? null);
 
   const discoverySources = aggregateDimension((o) => {
-    if (o.discoveryState === 'answered' && o.discoveryOptionId) {
-      const opt = optionById.get(o.discoveryOptionId);
+    const resolvedOptId =
+      o.promoChannel === 'meta' && !o.discoveryOptionId ? 'src-meta-ad' : o.discoveryOptionId;
+    if ((o.discoveryState === 'answered' || o.promoChannel === 'meta') && resolvedOptId) {
+      const opt = optionById.get(resolvedOptId);
       const snapLabel = rawById.get(o.id) ?? null;
+      const baseLabel = opt?.label || snapLabel || resolvedOptId;
+      const displayLabel =
+        resolvedOptId === 'src-meta-ad' && baseLabel === 'Instagram or Facebook ad'
+          ? 'Ads online (Instagram / Facebook)'
+          : baseLabel;
       return {
-        key: o.discoveryOptionId,
-        label: opt?.label || snapLabel || o.discoveryOptionId,
+        key: resolvedOptId,
+        label: displayLabel,
         historicalLabel: snapLabel,
         isArchived: opt?.isArchived ?? false,
-        badge: opt?.isArchived ? 'Archived' : 'Self-reported',
+        badge: opt?.isArchived
+          ? 'Archived'
+          : resolvedOptId === 'src-meta-ad'
+            ? 'Ads online'
+            : 'Self-reported',
       };
     }
     if (o.discoveryState === 'skipped') {
@@ -649,6 +685,68 @@ export function computeQrAnalytics(params: {
     }
     return { key: '__unanswered__', label: 'Unanswered', badge: 'No answer' };
   });
+
+  // Promo Code Walk-in & Revenue Performance (ranked by most walk-ins brought in)
+  const promoMap = new Map<string, QrPromoPerformanceRow & { orderSet: Set<string> }>();
+  for (const o of inspectorOrders) {
+    const rawPromo = o.promoCode?.trim().toUpperCase();
+    if (!rawPromo) continue;
+    let cur = promoMap.get(rawPromo);
+    if (!cur) {
+      const ch = (o.promoChannel ?? '').toLowerCase();
+      const attributionLabel =
+        ch === 'meta'
+          ? 'Ads online (Meta Campaign)'
+          : ch === 'google'
+            ? 'Google Campaign'
+            : ch === 'local'
+              ? 'Local Promo'
+              : 'Promo Code';
+      cur = {
+        key: rawPromo,
+        promoCode: rawPromo,
+        ruleName: o.promoRuleName || rawPromo,
+        attributionLabel,
+        walkinOrders: 0,
+        paidOrders: 0,
+        unpaidOrders: 0,
+        firstVisitWalkins: 0,
+        discountGivenPaise: 0,
+        netSalesPaise: 0,
+        averageBillPaise: 0,
+        orderIds: [],
+        orderSet: new Set(),
+      };
+      promoMap.set(rawPromo, cur);
+    }
+    if (!cur.orderSet.has(o.id)) {
+      cur.orderSet.add(o.id);
+      cur.orderIds.push(o.id);
+    }
+    if (o.status === 'paid') {
+      cur.paidOrders += 1;
+      cur.walkinOrders += 1;
+      cur.netSalesPaise += o.totalPaise;
+      cur.discountGivenPaise += o.staffDiscountPaise + o.otherDiscountPaise;
+      if (o.firstVisitStatus === 'first_visit') cur.firstVisitWalkins += 1;
+    } else if (o.status === 'unpaid') {
+      cur.unpaidOrders += 1;
+      cur.walkinOrders += 1;
+      if (o.firstVisitStatus === 'first_visit') cur.firstVisitWalkins += 1;
+    }
+  }
+  const promoCodes: QrPromoPerformanceRow[] = Array.from(promoMap.values())
+    .map(({ orderSet: _drop, ...row }) => ({
+      ...row,
+      averageBillPaise: row.paidOrders > 0 ? Math.round(row.netSalesPaise / row.paidOrders) : 0,
+    }))
+    .sort(
+      (a, b) =>
+        b.walkinOrders - a.walkinOrders ||
+        b.firstVisitWalkins - a.firstVisitWalkins ||
+        b.netSalesPaise - a.netSalesPaise ||
+        a.promoCode.localeCompare(b.promoCode),
+    );
 
   const campaigns = aggregateDimension((o) => {
     if (o.trackedCampaignCode) {
@@ -958,6 +1056,7 @@ export function computeQrAnalytics(params: {
       entryPoints,
       visitHistory,
     },
+    promoCodes,
     dealsAndCombos: {
       offers: Array.from(offerPerfMap.values())
         .map(({ billsSet, ...row }) => ({ ...row, paidBillsCount: billsSet.size }))
@@ -1027,6 +1126,7 @@ export async function getQrGrowthAnalytics(
         firstVisit: { enabledOrders: 0, answeredFirstVisit: 0, answeredReturning: 0, skipped: 0, unanswered: 0, disabled: 0, responseRatePct: null },
       },
       dimensions: { discoverySources: [], campaigns: [], entryPoints: [], visitHistory: [] },
+      promoCodes: [],
       dealsAndCombos: { offers: [], combos: [] },
       mascotSuggestions: [],
       orders: [],

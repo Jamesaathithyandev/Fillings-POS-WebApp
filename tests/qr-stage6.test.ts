@@ -16,6 +16,14 @@ import {
 } from '../backend/modules/qrManagement/logic';
 import type { QrCodeRecord, QrOrderingSettings } from '../backend/modules/qrManagement/types';
 import type { DiscoverySourceOption, GuestInsightAttribution } from '../backend/modules/qrCheckout/types';
+import {
+  buildGuestInsightSnapshot,
+  DEFAULT_DISCOVERY_OPTIONS,
+} from '../backend/modules/qrCheckout/insights';
+import {
+  evaluateEligibleQrDiscounts,
+  type QrDiscountRule,
+} from '../backend/modules/sales/qrIntegration';
 
 function makeOption(id: string, label: string): DiscoverySourceOption {
   return {
@@ -638,4 +646,197 @@ test('resolveScannedQrCodeValidation & host safety guardrails enforce QR states 
   assert.equal(isLocalOrExampleHost('https://example.com'), true);
   assert.equal(isLocalOrExampleHost('https://menu.fillingscafe.in'), false);
   assert.equal(normalizePublicBaseUrl('https://menu.fillingscafe.in/'), 'https://menu.fillingscafe.in');
+});
+
+test('Meta promo codes auto-attribute to Ads online, evaluate promo discount math, and rank walk-in promos in Growth analytics', () => {
+  // 1. Meta campaign promo automatically records discovery source as Ads online (`src-meta-ad`)
+  const metaInsight = buildGuestInsightSnapshot({
+    qrEntryPoint: 'table',
+    tableCode: '4',
+    trackedCampaignCode: null,
+    promoCode: 'meta50',
+    promoRuleId: 'rule-meta50',
+    promoRuleName: 'Meta Reel ₹50 OFF',
+    promoChannel: 'meta',
+    promoLinkedCampaignId: 'camp-meta-1',
+    discoveryEnabled: true,
+    firstVisitEnabled: true,
+    discoveryState: 'unanswered',
+    discoveryOptionId: null,
+    discoveryLabelSnapshot: null,
+    discoveryOtherText: null,
+    firstVisitChoice: 'first_visit',
+    knownOptions: DEFAULT_DISCOVERY_OPTIONS,
+  });
+  assert.equal(metaInsight.discovery.state, 'answered');
+  assert.equal(metaInsight.discovery.optionId, 'src-meta-ad');
+  assert.equal(metaInsight.promoChannel, 'meta');
+
+  // 2. Non-Meta promo (Google / local) preserves compulsory discovery selection (e.g., Google Maps)
+  const googleInsight = buildGuestInsightSnapshot({
+    qrEntryPoint: 'table',
+    tableCode: '2',
+    trackedCampaignCode: null,
+    promoCode: 'MAPS20',
+    promoRuleId: 'rule-maps20',
+    promoRuleName: 'Google Maps ₹20 OFF',
+    promoChannel: 'google',
+    discoveryEnabled: true,
+    firstVisitEnabled: true,
+    discoveryState: 'answered',
+    discoveryOptionId: 'src-google-maps',
+    discoveryLabelSnapshot: 'Google Maps',
+    discoveryOtherText: null,
+    firstVisitChoice: 'first_visit',
+    knownOptions: DEFAULT_DISCOVERY_OPTIONS,
+  });
+  assert.equal(googleInsight.discovery.optionId, 'src-google-maps');
+
+  // 3. Promo code discount evaluation is case-insensitive and computes capped percent/flat math accurately
+  const rules: QrDiscountRule[] = [
+    {
+      id: 'rule-meta50',
+      name: 'Meta Reel ₹50 OFF',
+      triggerType: 'promo_code',
+      triggerValue: 'META50',
+      attributionChannel: 'meta',
+      linkedCampaignId: 'camp-meta-1',
+      discountType: 'flat',
+      discountValue: 5000,
+      minSpendPaise: 20000,
+      maxSavingPaise: 5000,
+      expiresDate: null,
+      allowWithMenuDeals: true,
+      maxRedemptionsPerCustomer: null,
+      isActive: true,
+      sortOrder: 1,
+    },
+    {
+      id: 'rule-insta15',
+      name: 'Insta Story 15% OFF',
+      triggerType: 'promo_code',
+      triggerValue: 'INSTA15',
+      attributionChannel: 'meta',
+      linkedCampaignId: 'camp-meta-1',
+      discountType: 'percent',
+      discountValue: 15,
+      minSpendPaise: 15000,
+      maxSavingPaise: 4000,
+      expiresDate: null,
+      allowWithMenuDeals: true,
+      maxRedemptionsPerCustomer: null,
+      isActive: true,
+      sortOrder: 2,
+    },
+  ];
+  const evalMeta = evaluateEligibleQrDiscounts({
+    rules,
+    insight: metaInsight,
+    enteredPromoCode: '  meta50 ',
+    itemSubtotalPaise: 32000,
+    menuSavingsPaise: 0,
+    todayIst: '2026-12-07',
+  });
+  assert.equal(evalMeta.length, 1);
+  assert.equal(evalMeta[0].eligible, true);
+  assert.equal(evalMeta[0].savingPaise, 5000);
+  assert.equal(evalMeta[0].selfReported, false);
+
+  const evalInsta = evaluateEligibleQrDiscounts({
+    rules,
+    insight: null,
+    enteredPromoCode: 'insta15',
+    itemSubtotalPaise: 40000, // 15% = 6000, capped at 4000
+    menuSavingsPaise: 0,
+    todayIst: '2026-12-07',
+  });
+  assert.equal(evalInsta[0].eligible, true);
+  assert.equal(evalInsta[0].savingPaise, 4000);
+
+  // 4. Growth analytics ranks promo codes by total walk-ins brought in (paid + unpaid), then first-visits, then net sales
+  const makePromoBill = (
+    id: string,
+    promoCode: string,
+    ruleName: string,
+    channel: 'meta' | 'google',
+    totalPaise: number,
+    discPaise: number,
+    firstVisit: 'first_visit' | 'returning',
+  ): AnalyticsBillInput => ({
+    id,
+    billNumber: `FC-${id}`,
+    businessDate: '2026-12-07',
+    status: 'paid',
+    subtotalPaise: totalPaise + discPaise,
+    regularSubtotalPaise: totalPaise + discPaise,
+    discountPaise: discPaise,
+    loyaltyDiscountPaise: 0,
+    packagingChargePaise: 0,
+    totalPaise,
+    refundAmountPaise: 0,
+    refundReason: null,
+    telemetryTracked: true,
+    guestInsight: {
+      qrEntryPoint: 'table',
+      tableCode: '4',
+      trackedCampaignCode: null,
+      promoCode,
+      promoRuleName: ruleName,
+      promoChannel: channel,
+      discovery: {
+        state: 'answered',
+        optionId: channel === 'meta' ? 'src-meta-ad' : 'src-google-maps',
+        labelSnapshot: channel === 'meta' ? 'Ads online (Meta)' : 'Google Maps',
+        otherText: null,
+      },
+      firstVisit: {
+        status: firstVisit,
+        responseState: 'answered',
+        labelSnapshot: firstVisit === 'first_visit' ? 'Yes' : 'No',
+      },
+    },
+    approvedCustomerDiscount: {
+      ruleId: `r-${promoCode}`,
+      ruleName,
+      triggerType: 'promo_code',
+      promoCode,
+      attributionChannel: channel,
+      discountType: 'flat',
+      discountValue: discPaise,
+      discountPaise: discPaise,
+      approvedBy: 'owner',
+      approvedReason: `Promo ${promoCode}`,
+      approvedAt: '2026-12-07T10:00:00Z',
+      selfReported: false,
+    },
+    items: [],
+  });
+
+  const analytics = computeQrAnalytics({
+    range: { preset: 'today', fromDate: '2026-12-07', toDate: '2026-12-07' },
+    bills: [
+      makePromoBill('1', 'META50', 'Meta Reel ₹50 OFF', 'meta', 25000, 5000, 'first_visit'),
+      makePromoBill('2', 'META50', 'Meta Reel ₹50 OFF', 'meta', 30000, 5000, 'first_visit'),
+      makePromoBill('3', 'MAPS20', 'Google Maps ₹20 OFF', 'google', 20000, 2000, 'returning'),
+    ],
+    heldOrders: [],
+    telemetry: [],
+    discoveryOptions: DEFAULT_DISCOVERY_OPTIONS,
+    qrCodes: [],
+    trackingStartedAt: null,
+  });
+
+  assert.equal(analytics.promoCodes.length, 2);
+  assert.equal(analytics.promoCodes[0].promoCode, 'META50');
+  assert.equal(analytics.promoCodes[0].walkinOrders, 2);
+  assert.equal(analytics.promoCodes[0].firstVisitWalkins, 2);
+  assert.equal(analytics.promoCodes[0].netSalesPaise, 55000);
+  assert.equal(analytics.promoCodes[0].discountGivenPaise, 10000);
+  assert.equal(analytics.promoCodes[1].promoCode, 'MAPS20');
+  assert.equal(analytics.promoCodes[1].walkinOrders, 1);
+
+  const adsOnlineRow = analytics.dimensions.discoverySources.find((d) => d.key === 'src-meta-ad');
+  assert.ok(adsOnlineRow);
+  assert.equal(adsOnlineRow.label, 'Ads online (Instagram / Facebook)');
+  assert.equal(adsOnlineRow.paidOrders, 2);
 });

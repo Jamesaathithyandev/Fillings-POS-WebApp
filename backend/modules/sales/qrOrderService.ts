@@ -22,7 +22,7 @@ import {
 } from './guestSession';
 import { getReceiptSettings } from '../receipt/service';
 import { DEFAULT_RECEIPT_SETTINGS, type ReceiptSettings } from '../receipt/types';
-import { listQrDiscountRules } from './qrDiscountService';
+import { listQrDiscountRules, matchAndEvaluatePromoCode } from './qrDiscountService';
 import {
   buildKotLineKey,
   computeKotDelta,
@@ -194,6 +194,7 @@ function buildPublicOrderFromHeldRow(
     approvedDiscount: h.approved_customer_discount
       ? {
           ruleName: h.approved_customer_discount.ruleName,
+          promoCode: h.approved_customer_discount.promoCode ?? h.guest_insight?.promoCode ?? null,
           discountPaise,
         }
       : discountPaise > 0
@@ -248,6 +249,7 @@ function buildPublicOrderFromPaidBill(bill: SalesBillView, taxLabel: string): Pu
     approvedDiscount: bill.approvedCustomerDiscount
       ? {
           ruleName: bill.approvedCustomerDiscount.ruleName,
+          promoCode: bill.approvedCustomerDiscount.promoCode ?? bill.guestInsight?.promoCode ?? null,
           discountPaise: bill.discountPaise,
         }
       : bill.discountPaise > 0
@@ -266,6 +268,7 @@ function hashGuestOrderRequest(params: {
   entryType: QrEntryPoint;
   tableCode: string | null;
   campaignCode: string | null;
+  promoCode?: string | null;
 }): string {
   const canonical = {
     orderType: params.orderType,
@@ -273,6 +276,7 @@ function hashGuestOrderRequest(params: {
     entryType: params.entryType,
     tableCode: params.tableCode,
     campaignCode: params.campaignCode,
+    promoCode: (params.promoCode ?? '').trim().toUpperCase() || null,
     items: params.items.map((l) => ({
       itemId: l.itemId,
       sizeId: l.sizeId ?? null,
@@ -286,6 +290,75 @@ function hashGuestOrderRequest(params: {
   return createHash('sha256').update(JSON.stringify(canonical)).digest('hex');
 }
 
+export async function validatePublicGuestPromoCode(
+  pool: Pool,
+  input: {
+    promoCode?: string;
+    orderType?: OrderType;
+    packagingChargePaise?: number;
+    items?: PublicGuestOrderItemInput[];
+  },
+): Promise<{
+  code: string;
+  ruleId: string;
+  ruleName: string;
+  discountType: 'percent' | 'flat';
+  discountValue: number;
+  savingPaise: number;
+  finalTotalPaise: number;
+  attributionChannel: 'meta' | 'google' | 'local' | '';
+  linkedCampaignId: string | null;
+}> {
+  const rawCode = typeof input.promoCode === 'string' ? input.promoCode : '';
+  const orderType: OrderType = input.orderType === 'takeaway' ? 'takeaway' : 'dine_in';
+  const packagingChargePaise =
+    orderType === 'takeaway' ? Math.max(0, Math.round(Number(input.packagingChargePaise) || 0)) : 0;
+
+  const [menu, rulesState] = await Promise.all([
+    getMenuData(pool),
+    listQrDiscountRules(pool),
+  ]);
+
+  let itemSubtotalPaise = 0;
+  let menuSavingsPaise = 0;
+
+  if (Array.isArray(input.items) && input.items.length > 0 && menu.migrationApplied) {
+    const catalog = buildPublicQrCatalog(menu);
+    const { resolvedLines } = resolveGuestOrderLinesAgainstCatalog({
+      catalog,
+      rawLines: input.items,
+    });
+    const sums = lineSubtotal(resolvedLines);
+    itemSubtotalPaise = sums.subtotalPaise;
+    menuSavingsPaise = Math.max(0, sums.regularSubtotalPaise - sums.subtotalPaise);
+  }
+
+  const check = matchAndEvaluatePromoCode({
+    rules: rulesState.rules,
+    promoCode: rawCode,
+    itemSubtotalPaise,
+    menuSavingsPaise,
+    packagingChargePaise,
+    todayIst: getTodayIstDate(),
+  });
+
+  if (!check.valid) {
+    throw new SalesError(check.error, 400);
+  }
+
+  return {
+    code: check.code,
+    ruleId: check.rule.id,
+    ruleName: check.rule.name,
+    discountType: check.rule.discountType,
+    discountValue: check.rule.discountValue,
+    savingPaise: check.savingPaise,
+    finalTotalPaise: check.finalTotalPaise,
+    attributionChannel: check.rule.attributionChannel ?? '',
+    linkedCampaignId: check.rule.linkedCampaignId ?? null,
+  };
+}
+
 export async function submitGuestQrOrder(
   pool: Pool,
   input: {
@@ -296,6 +369,7 @@ export async function submitGuestQrOrder(
     tableCode?: string | null;
     campaignCode?: string | null;
     generalCode?: string | null;
+    promoCode?: string | null;
     qrSessionId?: string | null;
     orderType?: OrderType;
     packagingChargePaise?: number;
@@ -347,12 +421,15 @@ export async function submitGuestQrOrder(
       ? input.qrSessionId.trim().slice(0, 80)
       : null;
 
-  const [menu, checkoutSettingsState, publicCheckout, qrCtx, hasStage6] = await Promise.all([
+  const rawPromoCode = typeof input.promoCode === 'string' ? input.promoCode.replace(/\s+/g, '').toUpperCase() : '';
+
+  const [menu, checkoutSettingsState, publicCheckout, qrCtx, hasStage6, rulesState] = await Promise.all([
     getMenuData(pool),
     getQrCheckoutSettings(pool),
     getPublicQrCheckoutConfig(pool),
     resolvePublicQrContext(pool, entryType, scannedCode),
     tableExists(pool, 'qr_ordering_settings'),
+    listQrDiscountRules(pool),
   ]);
   if (!menu.migrationApplied) {
     throw new SalesError('Menu service is temporarily unavailable.', 503);
@@ -391,6 +468,7 @@ export async function submitGuestQrOrder(
     entryType,
     tableCode,
     campaignCode,
+    promoCode: rawPromoCode || null,
   });
 
   // Validate prices, stock & selections on server first
@@ -399,6 +477,38 @@ export async function submitGuestQrOrder(
     catalog,
     rawLines: input.items,
   });
+
+  const { subtotalPaise: resolvedSubtotalPaise, regularSubtotalPaise: resolvedRegularSubtotalPaise } =
+    lineSubtotal(resolvedLines);
+  const resolvedMenuSavingsPaise = Math.max(0, resolvedRegularSubtotalPaise - resolvedSubtotalPaise);
+
+  let matchedPromo:
+    | {
+        code: string;
+        rule: (typeof rulesState.rules)[number];
+        savingPaise: number;
+      }
+    | null = null;
+  if (rawPromoCode) {
+    if (staleReasons.length === 0) {
+      const promoCheck = matchAndEvaluatePromoCode({
+        rules: rulesState.rules,
+        promoCode: rawPromoCode,
+        itemSubtotalPaise: resolvedSubtotalPaise,
+        menuSavingsPaise: resolvedMenuSavingsPaise,
+        packagingChargePaise: reqPackaging,
+        todayIst: getTodayIstDate(),
+      });
+      if (!promoCheck.valid) {
+        throw new SalesError(promoCheck.error, 400);
+      }
+      matchedPromo = {
+        code: promoCheck.code,
+        rule: promoCheck.rule,
+        savingPaise: promoCheck.savingPaise,
+      };
+    }
+  }
 
   const firstVisitChoice =
     input.firstVisit === 'yes'
@@ -417,6 +527,11 @@ export async function submitGuestQrOrder(
     qrEntryPoint: entryType,
     tableCode,
     trackedCampaignCode: campaignCode,
+    promoCode: matchedPromo?.code ?? (rawPromoCode || null),
+    promoRuleId: matchedPromo?.rule.id ?? null,
+    promoRuleName: matchedPromo?.rule.name ?? null,
+    promoChannel: matchedPromo?.rule.attributionChannel ?? null,
+    promoLinkedCampaignId: matchedPromo?.rule.linkedCampaignId ?? null,
     discoveryEnabled: checkoutSettingsState.settings.discoveryEnabled,
     firstVisitEnabled: checkoutSettingsState.settings.firstVisitEnabled,
     discoveryState,
@@ -426,6 +541,35 @@ export async function submitGuestQrOrder(
     firstVisitChoice,
     knownOptions: checkoutSettingsState.settings.discoveryOptions,
   });
+
+  if (checkoutSettingsState.settings.discoveryEnabled && insight.discovery.state !== 'answered') {
+    throw new SalesError(
+      'Please tell us how you found Fillings before placing your order.',
+      400,
+      'QUESTIONS_REQUIRED',
+    );
+  }
+  if (
+    checkoutSettingsState.settings.discoveryEnabled &&
+    insight.discovery.optionId === 'src-other' &&
+    !insight.discovery.otherText?.trim()
+  ) {
+    throw new SalesError(
+      'Please enter where you heard about Fillings before placing your order.',
+      400,
+      'QUESTIONS_REQUIRED',
+    );
+  }
+  if (
+    checkoutSettingsState.settings.firstVisitEnabled &&
+    insight.firstVisit.responseState !== 'answered'
+  ) {
+    throw new SalesError(
+      'Please select whether this is your first visit before placing your order.',
+      400,
+      'QUESTIONS_REQUIRED',
+    );
+  }
 
   const businessDate = getTodayIstDate();
 
@@ -530,7 +674,28 @@ export async function submitGuestQrOrder(
     const guestToken = deriveIdempotentGuestToken(orderId, idempotencyKey);
     const guestTokenHash = hashGuestToken(guestToken);
     const { subtotalPaise } = lineSubtotal(resolvedLines);
-    const estimatedTotalPaise = subtotalPaise + reqPackaging;
+
+    const promoDiscountPaise = matchedPromo ? Math.min(subtotalPaise, matchedPromo.savingPaise) : 0;
+    const promoDiscountInput = Number((promoDiscountPaise / 100).toFixed(2));
+    const promoApprovedDiscount: ApprovedCustomerDiscount | null = matchedPromo
+      ? {
+          ruleId: matchedPromo.rule.id,
+          ruleName: matchedPromo.rule.name,
+          triggerType: matchedPromo.rule.triggerType,
+          promoCode: matchedPromo.code,
+          attributionChannel: matchedPromo.rule.attributionChannel || '',
+          linkedCampaignId: matchedPromo.rule.linkedCampaignId ?? null,
+          discountType: matchedPromo.rule.discountType,
+          discountValue: matchedPromo.rule.discountValue,
+          discountPaise: promoDiscountPaise,
+          approvedBy: 'Promo Code (QR)',
+          approvedReason: `Guest entered promo code ${matchedPromo.code}`,
+          approvedAt: new Date().toISOString(),
+          selfReported: false,
+        }
+      : null;
+
+    const estimatedTotalPaise = Math.max(0, subtotalPaise - promoDiscountPaise) + reqPackaging;
 
     const seqRes = await tx.query<{ cnt: string }>(
       `SELECT (
@@ -603,8 +768,8 @@ export async function submitGuestQrOrder(
              approved_customer_discount, kot_printed_lines, kot_print_count,
              has_unprinted_changes, last_guest_activity_at, last_guest_note, qr_session_id, updated_at
            ) VALUES (
-             $1,$2,$3,$4,$5,'flat',0,NULL,$6::jsonb,$7::jsonb,$8,'qr',$9,$10,$11,
-             'placed','',$12::jsonb,NULL,'[]'::jsonb,0,TRUE,NOW(),$13,$14,NOW()
+             $1,$2,$3,$4,$5,'flat',$15,NULL,$6::jsonb,$7::jsonb,$8,'qr',$9,$10,$11,
+             'placed','',$12::jsonb,$16::jsonb,'[]'::jsonb,0,TRUE,NOW(),$13,$14,NOW()
            )
            RETURNING id, order_number, ticket_label, order_type, packaging_charge_paise,
                      discount_type, discount_input, kitchen_status, cancel_reason,
@@ -617,8 +782,8 @@ export async function submitGuestQrOrder(
              approved_customer_discount, kot_printed_lines, kot_print_count,
              has_unprinted_changes, last_guest_activity_at, last_guest_note, updated_at
            ) VALUES (
-             $1,$2,$3,$4,$5,'flat',0,NULL,$6::jsonb,$7::jsonb,$8,'qr',$9,$10,$11,
-             'placed','',$12::jsonb,NULL,'[]'::jsonb,0,TRUE,NOW(),$13,NOW()
+             $1,$2,$3,$4,$5,'flat',$14,NULL,$6::jsonb,$7::jsonb,$8,'qr',$9,$10,$11,
+             'placed','',$12::jsonb,$15::jsonb,'[]'::jsonb,0,TRUE,NOW(),$13,NOW()
            )
            RETURNING id, order_number, ticket_label, order_type, packaging_charge_paise,
                      discount_type, discount_input, kitchen_status, cancel_reason,
@@ -639,6 +804,8 @@ export async function submitGuestQrOrder(
             JSON.stringify(insight),
             guestSummaryNote,
             qrSessionId,
+            promoDiscountInput,
+            promoApprovedDiscount ? JSON.stringify(promoApprovedDiscount) : null,
           ]
         : [
             orderId,
@@ -654,6 +821,8 @@ export async function submitGuestQrOrder(
             guestTokenHash,
             JSON.stringify(insight),
             guestSummaryNote,
+            promoDiscountInput,
+            promoApprovedDiscount ? JSON.stringify(promoApprovedDiscount) : null,
           ],
     );
 
@@ -1045,6 +1214,13 @@ export async function applyHeldOrderCustomerDiscount(
         ruleId: target.rule.id,
         ruleName: target.rule.name,
         triggerType: target.rule.triggerType,
+        ...(target.rule.triggerType === 'promo_code'
+          ? {
+              promoCode: target.rule.triggerValue.trim().toUpperCase(),
+              attributionChannel: target.rule.attributionChannel ?? '',
+              linkedCampaignId: target.rule.linkedCampaignId ?? null,
+            }
+          : {}),
         discountType: target.rule.discountType,
         discountValue: target.rule.discountValue,
         discountPaise: target.savingPaise,

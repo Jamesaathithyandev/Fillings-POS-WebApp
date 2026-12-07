@@ -32,6 +32,7 @@ import {
   verifyUpgradeBeforeAccept,
   type CartSelection,
   type GuidedPreferences,
+  type QrAppliedPromo,
   type QrCartState,
   type UpgradeOpportunity,
 } from '@/lib/qrCartLogic';
@@ -256,6 +257,11 @@ export default function QrOrderClient({
   const [addingToOrderMode, setAddingToOrderMode] = useState(true);
   const [submittingOrder, setSubmittingOrder] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [promoCodeInput, setPromoCodeInput] = useState('');
+  const [promoApplying, setPromoApplying] = useState(false);
+  const [promoError, setPromoError] = useState<string | null>(null);
+  const [questionsMissingHighlight, setQuestionsMissingHighlight] = useState(false);
+  const questionsSectionRef = useRef<HTMLElement | null>(null);
   const [serverStaleChanges, setServerStaleChanges] = useState<string[]>([]);
   const [lastAppendedNotice, setLastAppendedNotice] = useState<string | null>(null);
   const [tableSwitchNotice, setTableSwitchNotice] = useState<{
@@ -416,6 +422,7 @@ export default function QrOrderClient({
               typeof parsed.packagingPaise === 'number' && parsed.packagingPaise >= 0
                 ? Math.round(parsed.packagingPaise)
                 : 0,
+            appliedPromo: parsed.appliedPromo ?? null,
             pendingSubmitIdempotencyKey:
               typeof parsed.pendingSubmitIdempotencyKey === 'string'
                 ? parsed.pendingSubmitIdempotencyKey
@@ -427,14 +434,16 @@ export default function QrOrderClient({
             attribution: {
               ...makeInitialAttribution(entryType, initialTableCode, initialCampaignCode),
               discoveryState:
-                parsed.attribution?.discoveryState === 'answered' ||
-                parsed.attribution?.discoveryState === 'skipped'
-                  ? parsed.attribution.discoveryState
+                parsed.attribution?.discoveryState === 'answered'
+                  ? 'answered'
                   : 'unanswered',
               discoverySource: parsed.attribution?.discoverySource ?? null,
               discoveryLabelSnapshot: parsed.attribution?.discoveryLabelSnapshot ?? null,
               discoveryOtherText: parsed.attribution?.discoveryOtherText ?? null,
-              firstVisit: parsed.attribution?.firstVisit ?? null,
+              firstVisit:
+                parsed.attribution?.firstVisit === 'yes' || parsed.attribution?.firstVisit === 'no'
+                  ? parsed.attribution.firstVisit
+                  : null,
             },
           });
         }
@@ -1033,6 +1042,7 @@ export default function QrOrderClient({
       entryType: cart.attribution.entryType,
       tableCode: cart.attribution.tableCode,
       campaignCode: cart.attribution.campaignCode,
+      promoCode: cart.appliedPromo?.code ?? null,
       orderType: effectiveOrderType,
       packagingChargePaise,
       discoveryState: cart.attribution.discoveryState,
@@ -1052,6 +1062,84 @@ export default function QrOrderClient({
     });
   }
 
+  async function handleApplyPromoCode(codeOverride?: string) {
+    const raw = (codeOverride ?? promoCodeInput).replace(/\s+/g, '').toUpperCase();
+    if (!raw) {
+      setPromoError('Enter a promo code to apply.');
+      return;
+    }
+    setPromoApplying(true);
+    setPromoError(null);
+    try {
+      const res = await fetch('/api/public/orders/promo/validate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          promoCode: raw,
+          orderType: effectiveOrderType,
+          packagingChargePaise,
+          items: buildOrderPayloadItems(),
+        }),
+      });
+      const body = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        promo?: QrAppliedPromo;
+        error?: string;
+      };
+      if (!res.ok || !body.promo) {
+        setPromoError(body.error || 'This promo code could not be applied.');
+        return;
+      }
+      const nextPromo = body.promo;
+      setPromoCodeInput(nextPromo.code);
+      setQuestionsMissingHighlight(false);
+      setSubmitError(null);
+      setCart((prev) => {
+        const metaAttribution = nextPromo.attributionChannel === 'meta';
+        return {
+          ...prev,
+          appliedPromo: nextPromo,
+          attribution: metaAttribution
+            ? {
+                ...prev.attribution,
+                discoveryState: 'answered',
+                discoverySource: 'src-meta-ad',
+                discoveryLabelSnapshot: 'Ads online (Instagram / Facebook)',
+                discoveryOtherText: `Promo: ${nextPromo.code}`,
+              }
+            : prev.attribution,
+        };
+      });
+    } catch {
+      setPromoError('Could not validate promo code right now.');
+    } finally {
+      setPromoApplying(false);
+    }
+  }
+
+  function handleRemovePromoCode() {
+    setPromoError(null);
+    setCart((prev) => {
+      const wasAutoMeta =
+        prev.appliedPromo?.attributionChannel === 'meta' &&
+        prev.attribution.discoverySource === 'src-meta-ad' &&
+        prev.attribution.discoveryOtherText === `Promo: ${prev.appliedPromo.code}`;
+      return {
+        ...prev,
+        appliedPromo: null,
+        attribution: wasAutoMeta
+          ? {
+              ...prev.attribution,
+              discoveryState: 'unanswered',
+              discoverySource: null,
+              discoveryLabelSnapshot: null,
+              discoveryOtherText: null,
+            }
+          : prev.attribution,
+      };
+    });
+  }
+
   async function handleSubmitOrder() {
     if (isDemoPreviewMode) {
       setPreviewSubmitted(true);
@@ -1061,6 +1149,32 @@ export default function QrOrderClient({
     if (submitInFlightRef.current || submittingOrder) return;
 
     const appendOrder = targetAppendOrder;
+    const isMetaPromoApplied = cart.appliedPromo?.attributionChannel === 'meta';
+    const needsDiscovery =
+      !appendOrder &&
+      openBills.length === 0 &&
+      checkoutQuestions.discoveryEnabled &&
+      !isMetaPromoApplied &&
+      (cart.attribution.discoveryState !== 'answered' ||
+        !cart.attribution.discoverySource ||
+        (cart.attribution.discoverySource === 'src-other' &&
+          !cart.attribution.discoveryOtherText?.trim()));
+    const needsFirstVisit =
+      !appendOrder &&
+      openBills.length === 0 &&
+      checkoutQuestions.firstVisitEnabled &&
+      cart.attribution.firstVisit !== 'yes' &&
+      cart.attribution.firstVisit !== 'no';
+
+    if (needsDiscovery || needsFirstVisit) {
+      setQuestionsMissingHighlight(true);
+      setSubmitError(
+        'Please complete the required questions above (how you found us & first visit) before placing your order.',
+      );
+      questionsSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      return;
+    }
+    setQuestionsMissingHighlight(false);
 
     const fingerprint = computeCurrentAttemptFingerprint(appendOrder?.orderId ?? null);
     const attemptKey =
@@ -1118,6 +1232,7 @@ export default function QrOrderClient({
               entryType: cart.attribution.entryType,
               tableCode: cart.attribution.tableCode,
               campaignCode: cart.attribution.campaignCode,
+              promoCode: cart.appliedPromo?.code ?? null,
               orderType: effectiveOrderType,
               packagingChargePaise,
               guestName: trimmedGuestName,
@@ -1172,6 +1287,8 @@ export default function QrOrderClient({
       setServerStaleChanges([]);
       setSubmitError(null);
       setNearCartSuggestionHiddenForKey(null);
+      setPromoCodeInput('');
+      setPromoError(null);
       setCart({
         ...createEmptyQrCartState(entryType, initialTableCode, initialCampaignCode),
         attribution: cart.attribution,
@@ -1287,7 +1404,58 @@ export default function QrOrderClient({
     cart.orderType ?? (cart.attribution.tableCode ? 'dine_in' : 'takeaway');
   const packagingChargePaise =
     effectiveOrderType === 'takeaway' ? Math.max(0, cart.packagingPaise ?? 0) : 0;
-  const finalPayablePaise = payableTotalPaise + packagingChargePaise;
+  const promoDiscountPaise =
+    !targetAppendOrder && cart.appliedPromo
+      ? Math.min(payableTotalPaise, Math.max(0, cart.appliedPromo.savingPaise))
+      : 0;
+  const finalPayablePaise = Math.max(0, payableTotalPaise - promoDiscountPaise) + packagingChargePaise;
+
+  // Keep applied promo savings synced when items or order type change
+  useEffect(() => {
+    const activePromo = cart.appliedPromo;
+    if (!activePromo || targetAppendOrder || cart.lines.length === 0) return;
+    let cancelled = false;
+    void fetch('/api/public/orders/promo/validate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        promoCode: activePromo.code,
+        orderType: effectiveOrderType,
+        packagingChargePaise,
+        items: cart.lines.map((l) => ({
+          itemId: l.itemId,
+          sizeId: l.selection.sizeId,
+          slotChoiceIds: l.selection.slotChoiceIds,
+          addonIds: l.selection.addonIds,
+          quantity: l.quantity,
+          prepNote: l.selection.prepNote,
+          offerId: l.offerId ?? null,
+          expectedUnitPricePaise: l.unitPricePaise,
+          mascotMeta: l.mascotMeta ?? null,
+        })),
+      }),
+    })
+      .then(async (res) => ({
+        ok: res.ok,
+        body: (await res.json().catch(() => ({}))) as { promo?: QrAppliedPromo; error?: string },
+      }))
+      .then(({ ok, body }) => {
+        if (cancelled) return;
+        if (!ok || !body.promo) {
+          setPromoError(body.error || `Promo ${activePromo.code} is no longer eligible on current items.`);
+          setCart((prev) => ({ ...prev, appliedPromo: null }));
+          return;
+        }
+        setPromoError(null);
+        if (body.promo.savingPaise !== activePromo.savingPaise) {
+          setCart((prev) => (prev.appliedPromo ? { ...prev, appliedPromo: body.promo! } : prev));
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [cart.lines, effectiveOrderType, packagingChargePaise, cart.appliedPromo?.code, targetAppendOrder]);
 
   const upgradeOpportunity = useMemo(
     () => findCartUpgradeOpportunity(cart.lines, clientItems, cart.rejectedUpgradeComboIds),
@@ -3615,12 +3783,109 @@ export default function QrOrderClient({
                 </>
               )}
 
-              {showCheckoutQuestions && !targetAppendOrder && openBills.length === 0 && (
+              {/* Promo / Campaign Code */}
+              {!targetAppendOrder && (
                 <section
-                  aria-label="Tell us about your visit"
+                  aria-label="Promo code"
                   style={{
                     background: '#fff',
                     border: '1.5px solid var(--qr-border)',
+                    borderRadius: 16,
+                    padding: 12,
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 8,
+                  }}
+                >
+                  <strong style={{ fontSize: '0.84rem', color: 'var(--qr-cherry)' }}>
+                    Have an ad / promo code?
+                  </strong>
+                  {cart.appliedPromo ? (
+                    <div
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        gap: 8,
+                        background: '#ecfdf5',
+                        border: '1.5px solid #10b981',
+                        borderRadius: 12,
+                        padding: '8px 10px',
+                      }}
+                    >
+                      <div style={{ minWidth: 0 }}>
+                        <strong style={{ fontSize: '0.82rem', color: '#065f46' }}>
+                          {cart.appliedPromo.code} applied (−{formatRupees(promoDiscountPaise)})
+                        </strong>
+                        <div style={{ fontSize: '0.74rem', color: '#047857' }}>
+                          {cart.appliedPromo.ruleName}
+                          {cart.appliedPromo.attributionChannel === 'meta'
+                            ? ' · Listed under Ads online'
+                            : ''}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        className="qr-view-all-btn"
+                        style={{ color: '#065f46' }}
+                        onClick={handleRemovePromoCode}
+                      >
+                        Remove
+                      </button>
+                    </div>
+                  ) : (
+                    <div style={{ display: 'flex', gap: 8 }}>
+                      <input
+                        type="text"
+                        aria-label="Enter promo code"
+                        placeholder="Enter promo code (e.g. META50)"
+                        value={promoCodeInput}
+                        onFocus={(e) =>
+                          e.currentTarget.scrollIntoView({ block: 'center', behavior: 'smooth' })
+                        }
+                        onChange={(e) => {
+                          setPromoCodeInput(e.target.value.toUpperCase());
+                          setPromoError(null);
+                        }}
+                        style={{
+                          flex: 1,
+                          minHeight: 40,
+                          border: '1.5px solid var(--qr-border)',
+                          borderRadius: 12,
+                          padding: '6px 10px',
+                          background: 'var(--qr-cream)',
+                          color: 'var(--qr-ink)',
+                          fontSize: '0.84rem',
+                          fontWeight: 700,
+                          textTransform: 'uppercase',
+                        }}
+                      />
+                      <button
+                        type="button"
+                        className="qr-btn-secondary"
+                        disabled={promoApplying || !promoCodeInput.trim()}
+                        style={{ width: 'auto', minHeight: 40, padding: '6px 14px', fontSize: '0.82rem' }}
+                        onClick={() => void handleApplyPromoCode()}
+                      >
+                        {promoApplying ? 'Checking…' : 'Apply'}
+                      </button>
+                    </div>
+                  )}
+                  {promoError && (
+                    <span role="alert" style={{ fontSize: '0.76rem', color: '#b91c1c', fontWeight: 700 }}>
+                      {promoError}
+                    </span>
+                  )}
+                </section>
+              )}
+
+              {showCheckoutQuestions && !targetAppendOrder && openBills.length === 0 && (
+                <section
+                  ref={questionsSectionRef}
+                  aria-label="Tell us about your visit"
+                  style={{
+                    background: '#fff',
+                    border: questionsMissingHighlight ? '2px solid #ef4444' : '1.5px solid var(--qr-border)',
                     borderRadius: 16,
                     padding: 12,
                     display: 'flex',
@@ -3632,28 +3897,18 @@ export default function QrOrderClient({
                     <strong style={{ fontSize: '0.88rem', color: 'var(--qr-cherry)' }}>
                       Tell us about your visit
                     </strong>
-                    {(cart.attribution.discoveryState !== 'unanswered' ||
-                      cart.attribution.firstVisit !== null) && (
-                      <button
-                        type="button"
-                        className="qr-view-all-btn"
-                        onClick={() =>
-                          setCart((prev) => ({
-                            ...prev,
-                            attribution: {
-                              ...prev.attribution,
-                              discoveryState: 'unanswered',
-                              discoverySource: null,
-                              discoveryLabelSnapshot: null,
-                              discoveryOtherText: null,
-                              firstVisit: null,
-                            },
-                          }))
-                        }
-                      >
-                        Clear answers
-                      </button>
-                    )}
+                    <span
+                      style={{
+                        fontSize: '0.7rem',
+                        fontWeight: 800,
+                        color: 'var(--qr-cherry-deep)',
+                        background: 'var(--qr-blush-soft)',
+                        padding: '2px 8px',
+                        borderRadius: 99,
+                      }}
+                    >
+                      Required *
+                    </span>
                   </div>
 
                   {/* Fillings cat compact speech bubble */}
@@ -3677,72 +3932,65 @@ export default function QrOrderClient({
 
                   {checkoutQuestions.questionsOrder.map((qKey) => {
                     if (qKey === 'discovery' && checkoutQuestions.discoveryEnabled) {
+                      if (cart.appliedPromo?.attributionChannel === 'meta') {
+                        return (
+                          <div
+                            key="discovery"
+                            style={{
+                              background: '#ecfdf5',
+                              border: '1px solid #10b981',
+                              borderRadius: 12,
+                              padding: '8px 10px',
+                              fontSize: '0.8rem',
+                              color: '#065f46',
+                              fontWeight: 700,
+                            }}
+                          >
+                            How you found us: <strong>Ads online (Meta promo {cart.appliedPromo.code})</strong>
+                          </div>
+                        );
+                      }
+
                       const selectVal =
-                        cart.attribution.discoveryState === 'skipped'
-                          ? '__skip__'
-                          : cart.attribution.discoveryState === 'answered' && cart.attribution.discoverySource
-                            ? cart.attribution.discoverySource
-                            : '';
+                        cart.attribution.discoveryState === 'answered' && cart.attribution.discoverySource
+                          ? cart.attribution.discoverySource
+                          : '';
                       const selectedOpt = checkoutQuestions.discoveryOptions.find(
                         (o) => o.id === cart.attribution.discoverySource,
                       );
                       const showOtherText =
                         cart.attribution.discoveryState === 'answered' &&
                         Boolean(selectedOpt?.requiresOtherText);
+                      const isMissingDiscovery =
+                        questionsMissingHighlight &&
+                        (cart.attribution.discoveryState !== 'answered' ||
+                          !cart.attribution.discoverySource ||
+                          (showOtherText && !cart.attribution.discoveryOtherText?.trim()));
 
                       return (
                         <div key="discovery" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                             <label htmlFor="qr-discovery-select" style={{ fontSize: '0.82rem', fontWeight: 700 }}>
-                              {checkoutQuestions.discoveryPrompt}
+                              {checkoutQuestions.discoveryPrompt} <span style={{ color: '#b91c1c' }}>*</span>
                             </label>
-                            {cart.attribution.discoveryState !== 'unanswered' && (
-                              <button
-                                type="button"
-                                className="qr-view-all-btn"
-                                style={{ fontSize: '0.74rem' }}
-                                onClick={() =>
-                                  setCart((prev) => ({
-                                    ...prev,
-                                    attribution: {
-                                      ...prev.attribution,
-                                      discoveryState: 'unanswered',
-                                      discoverySource: null,
-                                      discoveryLabelSnapshot: null,
-                                      discoveryOtherText: null,
-                                    },
-                                  }))
-                                }
-                              >
-                                Clear
-                              </button>
-                            )}
                           </div>
                           <select
                             id="qr-discovery-select"
+                            required
                             value={selectVal}
                             onFocus={(e) =>
                               e.currentTarget.scrollIntoView({ block: 'center', behavior: 'smooth' })
                             }
                             onChange={(e) => {
                               const val = e.target.value;
+                              setQuestionsMissingHighlight(false);
+                              setSubmitError(null);
                               if (val === '') {
                                 setCart((prev) => ({
                                   ...prev,
                                   attribution: {
                                     ...prev.attribution,
                                     discoveryState: 'unanswered',
-                                    discoverySource: null,
-                                    discoveryLabelSnapshot: null,
-                                    discoveryOtherText: null,
-                                  },
-                                }));
-                              } else if (val === '__skip__') {
-                                setCart((prev) => ({
-                                  ...prev,
-                                  attribution: {
-                                    ...prev.attribution,
-                                    discoveryState: 'skipped',
                                     discoverySource: null,
                                     discoveryLabelSnapshot: null,
                                     discoveryOtherText: null,
@@ -3767,7 +4015,9 @@ export default function QrOrderClient({
                             style={{
                               width: '100%',
                               minHeight: 44,
-                              border: '1.5px solid var(--qr-border)',
+                              border: isMissingDiscovery
+                                ? '1.5px solid #ef4444'
+                                : '1.5px solid var(--qr-border)',
                               borderRadius: 12,
                               padding: '8px 12px',
                               background: 'var(--qr-cream)',
@@ -3776,38 +4026,43 @@ export default function QrOrderClient({
                               fontWeight: 600,
                             }}
                           >
-                            <option value="">Select an option (optional)</option>
+                            <option value="">Select where you found us (required)</option>
                             {checkoutQuestions.discoveryOptions.map((opt) => (
                               <option key={opt.id} value={opt.id}>
                                 {opt.label}
                               </option>
                             ))}
-                            <option value="__skip__">Prefer to skip</option>
                           </select>
 
                           {showOtherText && (
                             <input
                               type="text"
+                              required
                               aria-label="Other discovery source details"
-                              placeholder="Tell us where you heard about Fillings (optional)"
+                              placeholder="Tell us where you heard about Fillings (required)"
                               maxLength={120}
                               value={cart.attribution.discoveryOtherText ?? ''}
                               onFocus={(e) =>
                                 e.currentTarget.scrollIntoView({ block: 'center', behavior: 'smooth' })
                               }
-                              onChange={(e) =>
+                              onChange={(e) => {
+                                setQuestionsMissingHighlight(false);
+                                setSubmitError(null);
                                 setCart((prev) => ({
                                   ...prev,
                                   attribution: {
                                     ...prev.attribution,
                                     discoveryOtherText: e.target.value,
                                   },
-                                }))
-                              }
+                                }));
+                              }}
                               style={{
                                 width: '100%',
                                 minHeight: 42,
-                                border: '1.5px solid var(--qr-border)',
+                                border:
+                                  questionsMissingHighlight && !cart.attribution.discoveryOtherText?.trim()
+                                    ? '1.5px solid #ef4444'
+                                    : '1.5px solid var(--qr-border)',
                                 borderRadius: 12,
                                 padding: '8px 12px',
                                 background: '#fff',
@@ -3821,34 +4076,31 @@ export default function QrOrderClient({
                     }
 
                     if (qKey === 'first_visit' && checkoutQuestions.firstVisitEnabled) {
+                      const isMissingFv =
+                        questionsMissingHighlight &&
+                        cart.attribution.firstVisit !== 'yes' &&
+                        cart.attribution.firstVisit !== 'no';
                       return (
                         <div key="first_visit" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                             <span style={{ fontSize: '0.82rem', fontWeight: 700 }}>
-                              {checkoutQuestions.firstVisitPrompt}
+                              {checkoutQuestions.firstVisitPrompt} <span style={{ color: '#b91c1c' }}>*</span>
                             </span>
-                            {cart.attribution.firstVisit !== null && (
-                              <button
-                                type="button"
-                                className="qr-view-all-btn"
-                                style={{ fontSize: '0.74rem' }}
-                                onClick={() =>
-                                  setCart((prev) => ({
-                                    ...prev,
-                                    attribution: { ...prev.attribution, firstVisit: null },
-                                  }))
-                                }
-                              >
-                                Clear
-                              </button>
-                            )}
                           </div>
-                          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                          <div
+                            style={{
+                              display: 'flex',
+                              flexDirection: 'column',
+                              gap: 6,
+                              ...(isMissingFv
+                                ? { outline: '1.5px solid #ef4444', borderRadius: 12, padding: 4 }
+                                : {}),
+                            }}
+                          >
                             {(
                               [
                                 ['yes', 'Yes, first visit'],
                                 ['no', 'No, I’ve been here before'],
-                                ['skip', 'Prefer to skip'],
                               ] as const
                             ).map(([val, label]) => {
                               const active = cart.attribution.firstVisit === val;
@@ -3859,15 +4111,17 @@ export default function QrOrderClient({
                                   className="qr-choice-chip"
                                   aria-pressed={active}
                                   style={{ minHeight: 44 }}
-                                  onClick={() =>
+                                  onClick={() => {
+                                    setQuestionsMissingHighlight(false);
+                                    setSubmitError(null);
                                     setCart((prev) => ({
                                       ...prev,
                                       attribution: {
                                         ...prev.attribution,
-                                        firstVisit: active ? null : val,
+                                        firstVisit: val,
                                       },
-                                    }))
-                                  }
+                                    }));
+                                  }}
                                 >
                                   <span>{label}</span>
                                   <span>{active ? '✓' : ''}</span>
@@ -3916,6 +4170,12 @@ export default function QrOrderClient({
                     <div style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--qr-cherry)', fontWeight: 800 }}>
                       <span>Confirmed Savings</span>
                       <span>−{formatRupees(totalSavingsPaise)}</span>
+                    </div>
+                  )}
+                  {promoDiscountPaise > 0 && cart.appliedPromo && (
+                    <div style={{ display: 'flex', justifyContent: 'space-between', color: '#047857', fontWeight: 800 }}>
+                      <span>Promo ({cart.appliedPromo.code})</span>
+                      <span>−{formatRupees(promoDiscountPaise)}</span>
                     </div>
                   )}
                   <div style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--qr-ink-muted)' }}>
@@ -4229,7 +4489,11 @@ export default function QrOrderClient({
               )}
               {activeOrder.approvedDiscount && activeOrder.approvedDiscount.discountPaise > 0 && (
                 <div style={{ display: 'flex', justifyContent: 'space-between', color: '#047857', fontWeight: 800 }}>
-                  <span>{activeOrder.approvedDiscount.ruleName}</span>
+                  <span>
+                    {activeOrder.approvedDiscount.promoCode
+                      ? `${activeOrder.approvedDiscount.ruleName} (${activeOrder.approvedDiscount.promoCode})`
+                      : activeOrder.approvedDiscount.ruleName}
+                  </span>
                   <span>−{formatRupees(activeOrder.approvedDiscount.discountPaise)}</span>
                 </div>
               )}

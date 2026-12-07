@@ -203,6 +203,7 @@ export default function SettingsClient({ initialData }: { initialData: SettingsI
       <QrDiscountSettingsPanel
         initialRules={initialData.qrDiscounts}
         discoveryOptions={initialData.qrCheckout.discoveryOptions}
+        growthCampaigns={initialData.growthCampaigns}
         migrationApplied={initialData.qrDiscountsMigrationApplied}
         onStatus={(nextMsg, nextErr) => {
           setMsg(nextMsg);

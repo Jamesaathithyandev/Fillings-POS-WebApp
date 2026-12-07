@@ -45,10 +45,17 @@ export type QuestionResponseState = 'answered' | 'skipped' | 'unanswered' | 'dis
 export type FirstVisitStatus = 'first_visit' | 'returning' | 'unknown';
 export type QrEntryPoint = 'general' | 'table' | 'campaign';
 
+export type PromoAttributionChannel = 'meta' | 'google' | 'local' | '';
+
 export interface GuestInsightAttribution {
   qrEntryPoint: QrEntryPoint;
   tableCode: string | null;
   trackedCampaignCode: string | null;
+  promoCode?: string | null;
+  promoRuleId?: string | null;
+  promoRuleName?: string | null;
+  promoChannel?: PromoAttributionChannel | string | null;
+  promoLinkedCampaignId?: string | null;
   discovery: {
     state: QuestionResponseState;
     optionId: string | null;

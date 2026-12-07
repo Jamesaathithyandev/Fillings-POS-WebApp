@@ -15,6 +15,7 @@ function formatInr(paise: number): string {
 interface Props {
   initialRules: QrDiscountRule[];
   discoveryOptions: DiscoverySourceOption[];
+  growthCampaigns: Array<{ id: string; label: string }>;
   migrationApplied: boolean;
   onStatus: (msg: string | null, err: string | null) => void;
 }
@@ -22,6 +23,7 @@ interface Props {
 export default function QrDiscountSettingsPanel({
   initialRules,
   discoveryOptions,
+  growthCampaigns,
   migrationApplied,
   onStatus,
 }: Props) {
@@ -29,8 +31,10 @@ export default function QrDiscountSettingsPanel({
   const [formOpen, setFormOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | undefined>(undefined);
   const [name, setName] = useState('');
-  const [triggerType, setTriggerType] = useState<QrDiscountTriggerType>('first_visit');
+  const [triggerType, setTriggerType] = useState<QrDiscountTriggerType>('promo_code');
   const [triggerValue, setTriggerValue] = useState('');
+  const [attributionChannel, setAttributionChannel] = useState<'meta' | 'google' | 'local' | ''>('meta');
+  const [linkedCampaignId, setLinkedCampaignId] = useState('');
   const [discountType, setDiscountType] = useState<'percent' | 'flat'>('percent');
   const [discountVal, setDiscountVal] = useState('10');
   const [minSpendRupees, setMinSpendRupees] = useState('0');
@@ -41,13 +45,15 @@ export default function QrDiscountSettingsPanel({
   const [isActive, setIsActive] = useState(true);
   const [busy, setBusy] = useState(false);
 
-  function openNew() {
+  function openNew(defaultTrigger: QrDiscountTriggerType = 'promo_code') {
     setEditingId(undefined);
     setName('');
-    setTriggerType('first_visit');
-    setTriggerValue(discoveryOptions[0]?.id ?? '');
-    setDiscountType('percent');
-    setDiscountVal('10');
+    setTriggerType(defaultTrigger);
+    setTriggerValue(defaultTrigger === 'discovery_source' ? (discoveryOptions[0]?.id ?? '') : '');
+    setAttributionChannel(defaultTrigger === 'promo_code' || defaultTrigger === 'campaign' ? 'meta' : '');
+    setLinkedCampaignId('');
+    setDiscountType(defaultTrigger === 'promo_code' ? 'flat' : 'percent');
+    setDiscountVal(defaultTrigger === 'promo_code' ? '50' : '10');
     setMinSpendRupees('150');
     setMaxSavingRupees('100');
     setExpiresDate('');
@@ -63,6 +69,8 @@ export default function QrDiscountSettingsPanel({
     setName(r.name);
     setTriggerType(r.triggerType);
     setTriggerValue(r.triggerValue);
+    setAttributionChannel(r.attributionChannel ?? (r.triggerType === 'promo_code' ? 'meta' : ''));
+    setLinkedCampaignId(r.linkedCampaignId ?? '');
     setDiscountType(r.discountType);
     setDiscountVal(
       r.discountType === 'flat' ? String(r.discountValue / 100) : String(r.discountValue),
@@ -105,7 +113,20 @@ export default function QrDiscountSettingsPanel({
           id: editingId,
           name: name.trim(),
           triggerType,
-          triggerValue: triggerType === 'first_visit' ? '' : triggerValue.trim(),
+          triggerValue:
+            triggerType === 'first_visit'
+              ? ''
+              : triggerType === 'promo_code'
+                ? triggerValue.replace(/\s+/g, '').toUpperCase()
+                : triggerValue.trim(),
+          attributionChannel:
+            triggerType === 'promo_code' || triggerType === 'campaign'
+              ? attributionChannel
+              : '',
+          linkedCampaignId:
+            triggerType === 'promo_code' || triggerType === 'campaign'
+              ? linkedCampaignId || null
+              : null,
           discountType,
           discountValue,
           minSpendPaise,
@@ -176,6 +197,17 @@ export default function QrDiscountSettingsPanel({
   }
 
   function triggerSummary(r: QrDiscountRule): string {
+    if (r.triggerType === 'promo_code') {
+      const ch =
+        r.attributionChannel === 'meta'
+          ? 'Meta Campaign → Ads online'
+          : r.attributionChannel === 'google'
+            ? 'Google Campaign'
+            : r.attributionChannel === 'local'
+              ? 'Local / Flyer Promo'
+              : 'Guest Promo Code';
+      return `Promo Code: ${r.triggerValue} · ${ch}${r.linkedCampaignLabel ? ` (${r.linkedCampaignLabel})` : ''}`;
+    }
     if (r.triggerType === 'first_visit') return 'Self-reported First Visit';
     if (r.triggerType === 'discovery_source') {
       const opt = discoveryOptions.find((o) => o.id === r.triggerValue);
@@ -189,20 +221,30 @@ export default function QrDiscountSettingsPanel({
       <div className="panel-header">
         <div>
           <h2 id="qr-discounts-heading" className="panel-title">
-            Staff-Approved QR Customer Discounts
+            Campaign Promo Codes &amp; QR Customer Discounts
           </h2>
           <p className="panel-sub">
-            Shown to staff on active QR bills in Sales &amp; Counter for approval. Guests never see or receive automatic survey discounts.
+            Create ad promo codes guests can enter in /order (Meta promo codes automatically list as Ads online in Growth), plus staff-approved survey discounts.
           </p>
         </div>
-        <button
-          type="button"
-          className="btn-primary"
-          disabled={!migrationApplied}
-          onClick={openNew}
-        >
-          + New Discount Rule
-        </button>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <button
+            type="button"
+            className="btn-primary"
+            disabled={!migrationApplied}
+            onClick={() => openNew('promo_code')}
+          >
+            + New Promo Code
+          </button>
+          <button
+            type="button"
+            className="btn-secondary"
+            disabled={!migrationApplied}
+            onClick={() => openNew('first_visit')}
+          >
+            + Survey Discount Rule
+          </button>
+        </div>
       </div>
 
       {!migrationApplied && (
@@ -251,13 +293,16 @@ export default function QrDiscountSettingsPanel({
                   setTriggerType(next);
                   if (next === 'discovery_source' && !triggerValue) {
                     setTriggerValue(discoveryOptions[0]?.id ?? '');
+                  } else if (next === 'promo_code' && !attributionChannel) {
+                    setAttributionChannel('meta');
                   }
                 }}
                 className="field-select"
               >
-                <option value="first_visit">First visit (guest self-reported)</option>
-                <option value="discovery_source">Discovery source (guest self-reported)</option>
+                <option value="promo_code">Promo Code (guest enters code in /order)</option>
                 <option value="campaign">Tracked campaign link (/order/c/...)</option>
+                <option value="first_visit">First visit (staff-approved)</option>
+                <option value="discovery_source">Discovery source (staff-approved)</option>
               </select>
             </div>
             {triggerType === 'discovery_source' && (
@@ -277,19 +322,62 @@ export default function QrDiscountSettingsPanel({
                 </select>
               </div>
             )}
-            {triggerType === 'campaign' && (
-              <div className="field-group">
-                <label htmlFor="qd-camp" className="field-label">Campaign Code</label>
-                <input
-                  id="qd-camp"
-                  type="text"
-                  required
-                  value={triggerValue}
-                  onChange={(e) => setTriggerValue(e.target.value)}
-                  className="field-input"
-                  placeholder="e.g. WINTER25"
-                />
-              </div>
+            {(triggerType === 'campaign' || triggerType === 'promo_code') && (
+              <>
+                <div className="field-group">
+                  <label htmlFor="qd-camp" className="field-label">
+                    {triggerType === 'promo_code' ? 'Promo Code (guest types this)' : 'Campaign Code'}
+                  </label>
+                  <input
+                    id="qd-camp"
+                    type="text"
+                    required
+                    value={triggerValue}
+                    onChange={(e) =>
+                      setTriggerValue(
+                        triggerType === 'promo_code'
+                          ? e.target.value.replace(/\s+/g, '').toUpperCase()
+                          : e.target.value,
+                      )
+                    }
+                    className="field-input"
+                    placeholder={triggerType === 'promo_code' ? 'e.g. META50' : 'e.g. WINTER25'}
+                  />
+                </div>
+                <div className="field-group">
+                  <label htmlFor="qd-channel" className="field-label">Campaign / Attribution Channel</label>
+                  <select
+                    id="qd-channel"
+                    value={attributionChannel}
+                    onChange={(e) =>
+                      setAttributionChannel(e.target.value as 'meta' | 'google' | 'local' | '')
+                    }
+                    className="field-select"
+                  >
+                    <option value="meta">Meta Campaign → lists under Ads online</option>
+                    <option value="google">Google Campaign (guest picks source)</option>
+                    <option value="local">Local / Print / Other Promo</option>
+                  </select>
+                </div>
+                <div className="field-group">
+                  <label htmlFor="qd-growth-camp" className="field-label">
+                    Link to Growth Ad Campaign (optional)
+                  </label>
+                  <select
+                    id="qd-growth-camp"
+                    value={linkedCampaignId}
+                    onChange={(e) => setLinkedCampaignId(e.target.value)}
+                    className="field-select"
+                  >
+                    <option value="">Not linked to specific campaign row</option>
+                    {growthCampaigns.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </>
             )}
             <div className="field-group">
               <label htmlFor="qd-dtype" className="field-label">Discount Format</label>

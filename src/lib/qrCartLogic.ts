@@ -30,11 +30,23 @@ export interface QrCartLine {
   };
 }
 
+export interface QrAppliedPromo {
+  code: string;
+  ruleId: string;
+  ruleName: string;
+  discountType: 'percent' | 'flat';
+  discountValue: number;
+  savingPaise: number;
+  attributionChannel: 'meta' | 'google' | 'local' | '';
+  linkedCampaignId: string | null;
+}
+
 export interface QrCartState {
   lines: QrCartLine[];
   rejectedUpgradeComboIds: string[];
   orderType?: 'dine_in' | 'takeaway';
   packagingPaise?: number;
+  appliedPromo?: QrAppliedPromo | null;
   pendingSubmitIdempotencyKey?: string;
   pendingSubmitPayloadHash?: string;
   attribution: QrVisitAttribution;
@@ -50,6 +62,7 @@ export function createEmptyQrCartState(
     rejectedUpgradeComboIds: [],
     orderType: tableCode ? 'dine_in' : 'takeaway',
     packagingPaise: 0,
+    appliedPromo: null,
     attribution: {
       entryType,
       tableCode,

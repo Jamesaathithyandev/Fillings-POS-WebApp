@@ -9,6 +9,7 @@ import {
   loadAuthorizedGuestOrder,
   loadAuthorizedGuestOrders,
   submitGuestQrOrder,
+  validatePublicGuestPromoCode,
 } from './qrOrderService';
 import { SalesError } from './service';
 
@@ -31,6 +32,23 @@ export function createPublicOrdersRouter(): Router {
       return res.json(payload);
     } catch {
       return res.json({ order: null, orders: [] });
+    }
+  });
+
+  // Validate a promo code against the guest's current basket before submit
+  router.post('/promo/validate', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const pool = getPostgresPool();
+    if (!pool) return res.status(503).json({ error: 'Counter connection unavailable.' });
+
+    try {
+      const result = await validatePublicGuestPromoCode(pool, req.body ?? {});
+      return res.json({ ok: true, promo: result });
+    } catch (err) {
+      if (err instanceof SalesError) {
+        return res.status(err.statusCode).json({ error: err.message });
+      }
+      return res.status(400).json({ error: 'Could not validate promo code.' });
     }
   });
 

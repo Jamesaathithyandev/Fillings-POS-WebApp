@@ -1,6 +1,7 @@
 import type { Pool } from 'pg';
+import { ensurePromoMetadataSchema, ensurePromoMetadataSchemaInTx } from '../sales/qrDiscountService';
 
-const DEMO_DATA_VERSION = '2026-12-07-v1';
+const DEMO_DATA_VERSION = '2026-12-07-v2';
 const DEMO_FLAG_KEY = 'demo_mode_state';
 const DEMO_LOCK_KEY = 73491825;
 
@@ -250,6 +251,8 @@ async function seedComprehensiveDemoData(tx: import('pg').PoolClient): Promise<v
     ON CONFLICT DO NOTHING;
   `);
 
+  const hasPromoCols = await ensurePromoMetadataSchemaInTx(tx);
+
   await tx.query(
     `INSERT INTO qr_discount_rules (
        id, name, trigger_type, trigger_value, discount_type, discount_value,
@@ -270,6 +273,50 @@ async function seedComprehensiveDemoData(tx: import('pg').PoolClient): Promise<v
      ) ON CONFLICT (id) DO NOTHING`,
     [getIstDateString(30)],
   );
+
+  if (hasPromoCols) {
+    await tx.query(
+      `INSERT INTO qr_discount_rules (
+         id, name, trigger_type, trigger_value, attribution_channel, linked_campaign_id,
+         discount_type, discount_value, min_spend_paise, max_saving_paise,
+         expires_date, allow_with_menu_deals, is_active, sort_order
+       ) VALUES
+         (
+           'demo-promo-meta50',
+           'Meta Reel ₹50 OFF',
+           'promo_code',
+           'META50',
+           'meta',
+           'demo-camp-meta',
+           'flat',
+           5000,
+           20000,
+           5000,
+           $1::date,
+           TRUE,
+           TRUE,
+           4
+         ),
+         (
+           'demo-promo-insta15',
+           'Instagram Story 15% OFF',
+           'promo_code',
+           'INSTA15',
+           'meta',
+           'demo-camp-meta',
+           'percent',
+           15,
+           15000,
+           10000,
+           $1::date,
+           TRUE,
+           TRUE,
+           5
+         )
+       ON CONFLICT (id) DO NOTHING`,
+      [getIstDateString(30)],
+    );
+  }
 
   // 4. Customers & Loyalty
   await tx.query(`
@@ -296,6 +343,7 @@ async function seedComprehensiveDemoData(tx: import('pg').PoolClient): Promise<v
     pkg: number;
     disc: number;
     insight: Record<string, unknown> | null;
+    approvedDiscount?: Record<string, unknown> | null;
     items: Array<{
       id: string;
       menuId: string;
@@ -372,13 +420,33 @@ async function seedComprehensiveDemoData(tx: import('pg').PoolClient): Promise<v
       orderType: 'takeaway',
       source: 'qr',
       pkg: 1500,
-      disc: 4000,
+      disc: 5000,
       insight: {
         qrEntryPoint: 'campaign',
         tableCode: null,
         trackedCampaignCode: 'weekend-walkin',
-        discovery: { state: 'answered', optionId: 'src-meta-ad', labelSnapshot: 'Instagram or Facebook ad', otherText: null },
+        promoCode: 'META50',
+        promoRuleId: 'demo-promo-meta50',
+        promoRuleName: 'Meta Reel ₹50 OFF',
+        promoChannel: 'meta',
+        promoLinkedCampaignId: 'demo-camp-meta',
+        discovery: { state: 'answered', optionId: 'src-meta-ad', labelSnapshot: 'Instagram or Facebook ad', otherText: 'Promo: META50' },
         firstVisit: { status: 'first_visit', responseState: 'answered', labelSnapshot: "Yes, it's my first visit" },
+      },
+      approvedDiscount: {
+        ruleId: 'demo-promo-meta50',
+        ruleName: 'Meta Reel ₹50 OFF',
+        triggerType: 'promo_code',
+        promoCode: 'META50',
+        attributionChannel: 'meta',
+        linkedCampaignId: 'demo-camp-meta',
+        discountType: 'flat',
+        discountValue: 5000,
+        discountPaise: 5000,
+        approvedBy: 'owner',
+        approvedReason: 'Promo code META50 (Meta Campaign)',
+        approvedAt: `${getIstDateString(0)}T12:48:00+05:30`,
+        selfReported: false,
       },
       items: [
         { id: 'demo-bi-t03a', menuId: 'demo-combo-sandwich-brew', name: 'Pick Your Sandwich & Brew Combo', qty: 1, unit: 29900, reg: 38000 },
@@ -435,11 +503,80 @@ async function seedComprehensiveDemoData(tx: import('pg').PoolClient): Promise<v
       orderType: 'dine_in',
       source: 'qr',
       pkg: 0,
-      disc: 0,
-      insight: null,
+      disc: 5000,
+      insight: {
+        qrEntryPoint: 'table',
+        tableCode: '4',
+        trackedCampaignCode: null,
+        promoCode: 'META50',
+        promoRuleId: 'demo-promo-meta50',
+        promoRuleName: 'Meta Reel ₹50 OFF',
+        promoChannel: 'meta',
+        promoLinkedCampaignId: 'demo-camp-meta',
+        discovery: { state: 'answered', optionId: 'src-meta-ad', labelSnapshot: 'Instagram or Facebook ad', otherText: 'Promo: META50' },
+        firstVisit: { status: 'first_visit', responseState: 'answered', labelSnapshot: 'Yes, first visit' },
+      },
+      approvedDiscount: {
+        ruleId: 'demo-promo-meta50',
+        ruleName: 'Meta Reel ₹50 OFF',
+        triggerType: 'promo_code',
+        promoCode: 'META50',
+        attributionChannel: 'meta',
+        linkedCampaignId: 'demo-camp-meta',
+        discountType: 'flat',
+        discountValue: 5000,
+        discountPaise: 5000,
+        approvedBy: 'owner',
+        approvedReason: 'Promo code META50 (Meta Campaign)',
+        approvedAt: `${getIstDateString(-3)}T14:08:00+05:30`,
+        selfReported: false,
+      },
       items: [
         { id: 'demo-bi-h03a', menuId: 'demo-item-margherita-pizza', name: 'Margherita Sourdough Pizza', qty: 2, unit: 26000, reg: 26000 },
         { id: 'demo-bi-h03b', menuId: 'demo-item-peri-fries', name: 'Peri-Peri Crispy Fries', qty: 2, unit: 12000, reg: 12000 },
+      ],
+    },
+    {
+      id: 'bill-demo-h03b',
+      num: 'FC-DEMO-0010',
+      dateOffset: 0,
+      timeSuffix: '15:10:00+05:30',
+      custId: null,
+      tender: 'upi',
+      orderType: 'dine_in',
+      source: 'qr',
+      pkg: 0,
+      disc: 5700,
+      insight: {
+        qrEntryPoint: 'table',
+        tableCode: '5',
+        trackedCampaignCode: null,
+        promoCode: 'INSTA15',
+        promoRuleId: 'demo-promo-insta15',
+        promoRuleName: 'Instagram Story 15% OFF',
+        promoChannel: 'meta',
+        promoLinkedCampaignId: 'demo-camp-meta',
+        discovery: { state: 'answered', optionId: 'src-meta-ad', labelSnapshot: 'Instagram or Facebook ad', otherText: 'Promo: INSTA15' },
+        firstVisit: { status: 'first_visit', responseState: 'answered', labelSnapshot: 'Yes, first visit' },
+      },
+      approvedDiscount: {
+        ruleId: 'demo-promo-insta15',
+        ruleName: 'Instagram Story 15% OFF',
+        triggerType: 'promo_code',
+        promoCode: 'INSTA15',
+        attributionChannel: 'meta',
+        linkedCampaignId: 'demo-camp-meta',
+        discountType: 'percent',
+        discountValue: 15,
+        discountPaise: 5700,
+        approvedBy: 'owner',
+        approvedReason: 'Promo code INSTA15 (Meta Campaign)',
+        approvedAt: `${getIstDateString(0)}T15:08:00+05:30`,
+        selfReported: false,
+      },
+      items: [
+        { id: 'demo-bi-h03ba', menuId: 'demo-item-paneer-sandwich', name: 'Paneer Tikka Sandwich', qty: 1, unit: 22000, reg: 22000 },
+        { id: 'demo-bi-h03bb', menuId: 'demo-item-vietnamese-coffee', name: 'Iced Vietnamese Coffee', qty: 1, unit: 16000, reg: 16000 },
       ],
     },
     {
@@ -515,9 +652,16 @@ async function seedComprehensiveDemoData(tx: import('pg').PoolClient): Promise<v
          'walk_in', $6, $7, $8, $9,
          $10, 'paid', $11::timestamptz, $12, $13, $14,
          'flat', $15, $16, 0, 0,
-         $17, $18, $19::jsonb, NULL,
-         $20, $21
-       ) ON CONFLICT (id) DO NOTHING`,
+         $17, $18, $19::jsonb, $20::jsonb,
+         $21, $22
+       ) ON CONFLICT (id) DO UPDATE SET
+         discount_input = EXCLUDED.discount_input,
+         discount_paise = EXCLUDED.discount_paise,
+         total_paise = EXCLUDED.total_paise,
+         guest_insight = EXCLUDED.guest_insight,
+         approved_customer_discount = EXCLUDED.approved_customer_discount
+       WHERE sales_bills.approved_customer_discount IS NULL
+         AND EXCLUDED.approved_customer_discount IS NOT NULL`,
       [
         b.id,
         b.num,
@@ -538,6 +682,7 @@ async function seedComprehensiveDemoData(tx: import('pg').PoolClient): Promise<v
         b.pkg,
         b.source,
         b.insight ? JSON.stringify(b.insight) : null,
+        b.approvedDiscount ? JSON.stringify(b.approvedDiscount) : null,
         sessionTag,
         Boolean(sessionTag),
       ],
@@ -780,6 +925,8 @@ export async function ensureDemoModeSynced(pool: Pool | null): Promise<void> {
         cachedSyncTarget = targetKey;
         return;
       }
+
+      await ensurePromoMetadataSchema(pool);
 
       const existing = await pool.query<{ value_json: DemoModeFlagValue }>(
         `SELECT value_json FROM app_runtime_flags WHERE key = $1`,

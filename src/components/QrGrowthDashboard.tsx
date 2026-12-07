@@ -10,7 +10,7 @@ import type {
 } from '@/backend/modules/growth/qrAnalytics';
 import { formatInr } from './AppShell';
 
-type DimensionTab = 'discovery' | 'campaigns' | 'entry_points' | 'visit_history';
+type DimensionTab = 'discovery' | 'promos' | 'campaigns' | 'entry_points' | 'visit_history';
 type SortKey = 'net_sales' | 'paid_orders' | 'avg_bill';
 
 function statusPillClass(st: QrOrderInspectorRow['status']): string {
@@ -74,11 +74,29 @@ export default function QrGrowthDashboard({
     const raw =
       dimTab === 'discovery'
         ? analytics.dimensions.discoverySources
-        : dimTab === 'campaigns'
-          ? analytics.dimensions.campaigns
-          : dimTab === 'entry_points'
-            ? analytics.dimensions.entryPoints
-            : analytics.dimensions.visitHistory;
+        : dimTab === 'promos'
+          ? analytics.promoCodes.map((p) => ({
+              key: p.key,
+              label: `${p.promoCode} — ${p.ruleName}`,
+              badge: p.attributionLabel,
+              paidOrders: p.paidOrders,
+              firstVisitPaidOrders: p.firstVisitWalkins,
+              unpaidOrders: p.unpaidOrders,
+              cancelledOrders: 0,
+              refundedOrders: 0,
+              netSalesPaise: p.netSalesPaise,
+              averageBillPaise: p.averageBillPaise,
+              shareOfPaidPct:
+                analytics.kpis.paidOrders > 0
+                  ? Math.round((p.paidOrders / analytics.kpis.paidOrders) * 100)
+                  : 0,
+              orderIds: p.orderIds,
+            }))
+          : dimTab === 'campaigns'
+            ? analytics.dimensions.campaigns
+            : dimTab === 'entry_points'
+              ? analytics.dimensions.entryPoints
+              : analytics.dimensions.visitHistory;
 
     return [...raw].sort((a, b) => {
       const mul = sortDir === 'desc' ? -1 : 1;
@@ -402,6 +420,108 @@ export default function QrGrowthDashboard({
         </section>
       </div>
 
+      {/* Promo Codes Ranking (Most Walk-ins Brought In) */}
+      <section className="panel" aria-label="Promo code walk-in leaderboard">
+        <div className="panel-header" style={{ marginBottom: 10 }}>
+          <div>
+            <h2 className="panel-title">Promo Codes Bringing Walk-ins</h2>
+            <p className="panel-sub">
+              Ranked by walk-in orders brought in. Meta campaign promo codes are counted under Ads online automatically. Tap any code to inspect orders.
+            </p>
+          </div>
+          {analytics.promoCodes.length > 0 && (
+            <span className="status-pill pill-ok">
+              Top Code: {analytics.promoCodes[0].promoCode} ({analytics.promoCodes[0].walkinOrders} walk-ins)
+            </span>
+          )}
+        </div>
+
+        {analytics.promoCodes.length === 0 ? (
+          <div className="empty-box">
+            No promo code redemptions in this date range yet. Create promo codes in Settings → Campaign Promo Codes &amp; QR Customer Discounts.
+          </div>
+        ) : (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <div
+              style={{
+                border: '1.5px solid var(--accent)',
+                background: 'var(--accent-soft)',
+                borderRadius: 12,
+                padding: '10px 14px',
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                gap: 10,
+                flexWrap: 'wrap',
+              }}
+            >
+              <div>
+                <div style={{ fontSize: '0.74rem', fontWeight: 700, color: 'var(--accent-deep)' }}>
+                  #1 Top Walk-in Promo Code
+                </div>
+                <strong style={{ fontSize: '1rem', color: 'var(--ink)' }}>
+                  {analytics.promoCodes[0].promoCode} · {analytics.promoCodes[0].ruleName}
+                </strong>
+                <div className="field-hint">
+                  {analytics.promoCodes[0].attributionLabel} ·{' '}
+                  {analytics.promoCodes[0].firstVisitWalkins} first-time walk-in(s)
+                </div>
+              </div>
+              <div style={{ textAlign: 'right' }}>
+                <div style={{ fontSize: '1.1rem', fontWeight: 900, color: 'var(--accent-deep)' }}>
+                  {analytics.promoCodes[0].walkinOrders} walk-ins
+                </div>
+                <div className="field-hint">
+                  {formatInr(analytics.promoCodes[0].netSalesPaise)} paid sales · −
+                  {formatInr(analytics.promoCodes[0].discountGivenPaise)} discounts
+                </div>
+              </div>
+            </div>
+
+            <div className="table-wrap">
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th>Rank</th>
+                    <th>Promo Code</th>
+                    <th>Walk-ins Brought In</th>
+                    <th>1st-Time Guests</th>
+                    <th>Discounts Given</th>
+                    <th>Paid Sales</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {analytics.promoCodes.map((p, idx) => (
+                    <tr
+                      key={p.key}
+                      onClick={() => openInspector(`Promo · ${p.promoCode}`, p.orderIds)}
+                      style={{ cursor: 'pointer' }}
+                    >
+                      <td><strong>#{idx + 1}</strong></td>
+                      <td>
+                        <strong>{p.promoCode}</strong>
+                        <div className="field-hint">
+                          {p.ruleName} · {p.attributionLabel}
+                        </div>
+                      </td>
+                      <td>
+                        <strong>{p.walkinOrders}</strong>
+                        <div className="field-hint">
+                          {p.paidOrders} paid{p.unpaidOrders > 0 ? ` · ${p.unpaidOrders} open` : ''}
+                        </div>
+                      </td>
+                      <td>{p.firstVisitWalkins}</td>
+                      <td>−{formatInr(p.discountGivenPaise)}</td>
+                      <td><strong>{formatInr(p.netSalesPaise)}</strong></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+      </section>
+
       {/* Separate Attribution Breakdown & Sortable Table (Click any row to inspect orders) */}
       <section className="panel" aria-label="Attribution breakdown table">
         <div className="panel-header" style={{ marginBottom: 10 }}>
@@ -415,6 +535,7 @@ export default function QrGrowthDashboard({
             {(
               [
                 ['discovery', 'Guest Discovery'],
+                ['promos', 'Promo Codes'],
                 ['campaigns', 'Tracked Campaigns'],
                 ['entry_points', 'QR Codes / Tables'],
                 ['visit_history', 'First vs Returning'],
@@ -652,6 +773,12 @@ export default function QrGrowthDashboard({
                 </div>
                 <div style={{ fontSize: '0.78rem', color: 'var(--ink-secondary)' }}>
                   <span>Tracked Campaign: <strong>{ord.trackedCampaignCode || 'None'}</strong></span>
+                  {ord.promoCode && (
+                    <>
+                      {' · '}
+                      <span>Promo Code: <strong>{ord.promoCode}</strong></span>
+                    </>
+                  )}
                   {' · '}
                   <span>Discovery: <strong>{ord.discoveryLabel}</strong></span>
                   {' · '}

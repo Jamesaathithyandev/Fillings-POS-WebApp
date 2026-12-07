@@ -306,6 +306,46 @@ export default function GrowthClient({
         ))}
       </section>
 
+      {initialQrAnalytics && initialQrAnalytics.promoCodes.length > 0 && (
+        <section
+          className="panel"
+          style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            gap: 12,
+            flexWrap: 'wrap',
+            borderColor: 'var(--accent)',
+            background: 'var(--accent-soft)',
+          }}
+          aria-label="Top walk-in promo code summary"
+        >
+          <div>
+            <div style={{ fontSize: '0.74rem', fontWeight: 700, color: 'var(--accent-deep)' }}>
+              Top Walk-in Promo Code (Today · QR Orders)
+            </div>
+            <strong style={{ fontSize: '0.96rem' }}>
+              {initialQrAnalytics.promoCodes[0].promoCode} ({initialQrAnalytics.promoCodes[0].ruleName}) —{' '}
+              {initialQrAnalytics.promoCodes[0].walkinOrders} walk-ins ·{' '}
+              {initialQrAnalytics.promoCodes[0].firstVisitWalkins} 1st-time guests ·{' '}
+              {formatInr(initialQrAnalytics.promoCodes[0].netSalesPaise)} sales
+            </strong>
+          </div>
+          <button
+            type="button"
+            className="btn-primary"
+            onClick={() => {
+              setViewTab('qr');
+              if (typeof window !== 'undefined') {
+                window.history.replaceState(null, '', '/growth?tab=qr');
+              }
+            }}
+          >
+            View All Promo Codes &amp; Sources →
+          </button>
+        </section>
+      )}
+
       {/* Add campaign form */}
       <section className="panel">
         <div className="panel-header">

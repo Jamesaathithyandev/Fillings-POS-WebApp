@@ -199,7 +199,7 @@ export default function QrCheckoutSettingsPanel({
             QR Checkout Questions &amp; Customer Insights
           </h2>
           <p className="panel-sub">
-            Customize optional inline questions on QR Order Review. Stable source IDs keep historical reports grouped even after you rename or archive labels.
+            Customize compulsory inline questions on QR Order Review. Stable source IDs keep historical reports grouped even after you rename or archive labels.
           </p>
         </div>
         <span className="status-pill pill-ok">
@@ -463,7 +463,7 @@ export default function QrCheckoutSettingsPanel({
                 Guest Mobile Preview (/order cart)
               </strong>
               <span style={{ fontSize: '0.72rem', fontWeight: 700, background: '#FFE2DC', color: '#961F39', padding: '2px 8px', borderRadius: 999 }}>
-                Inline · Optional
+                Inline · Compulsory
               </span>
             </div>
 
@@ -525,13 +525,12 @@ export default function QrCheckoutSettingsPanel({
                             color: '#2B0912',
                           }}
                         >
-                          <option value="">Select an option (optional)</option>
+                          <option value="">Select where you found us (required)</option>
                           {activeDiscoveryOptions.map((o) => (
                             <option key={o.id} value={o.id}>
                               {o.label}
                             </option>
                           ))}
-                          <option value="__skip__">Prefer to skip</option>
                         </select>
                       </div>
                     );
@@ -543,7 +542,7 @@ export default function QrCheckoutSettingsPanel({
                           {settings.firstVisitPrompt}
                         </span>
                         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                          {['Yes, first visit', 'No, I’ve been here before', 'Prefer to skip'].map(
+                          {['Yes, first visit', 'No, I’ve been here before'].map(
                             (lbl) => (
                               <span
                                 key={lbl}
