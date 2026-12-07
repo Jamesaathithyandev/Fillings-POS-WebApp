@@ -638,6 +638,14 @@ export default function MenuClient({ initialData }: { initialData: MenuPayload }
     }
   }
 
+  function renderRemoveCrossIcon() {
+    return (
+      <svg width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden="true">
+        <path d="M3.5 3.5L10.5 10.5M10.5 3.5L3.5 10.5" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+      </svg>
+    );
+  }
+
   async function handlePhotoUpload(target: 'items' | 'offers', targetId: string, file: File | undefined) {
     if (!file) return;
     setBusy(true);
@@ -654,6 +662,30 @@ export default function MenuClient({ initialData }: { initialData: MenuPayload }
       await refreshMenu();
     } catch (err) {
       setErrorMessage(err instanceof Error ? err.message : 'Photo upload failed.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handlePhotoRemove(target: 'items' | 'offers', targetId: string) {
+    setBusy(true);
+    setErrorMessage(null);
+    try {
+      const res = await fetch(`/api/menu/${target}/${targetId}/photo`, {
+        method: 'DELETE',
+      });
+      const body = (await res.json().catch(() => ({}))) as { error?: string };
+      if (!res.ok) throw new Error(body.error || 'Photo removal failed.');
+      if (target === 'items' && editingId === targetId) {
+        setItemPhotoUrl('');
+      }
+      if (target === 'offers' && editingOfferId === targetId) {
+        setOfferPhotoUrl('');
+      }
+      setStatusMessage('Photo removed.');
+      await refreshMenu();
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : 'Photo removal failed.');
     } finally {
       setBusy(false);
     }
@@ -1561,9 +1593,31 @@ export default function MenuClient({ initialData }: { initialData: MenuPayload }
                     <button type="button" className="link-btn" disabled={busy || idx === visibleOffers.length - 1} onClick={() => handleMoveOffer(idx, 1)}>↓</button>
                     <button type="button" className="link-btn" onClick={() => openEditOffer(offer)}>Edit</button>
                     <label className="link-btn" style={{ cursor: 'pointer' }}>
-                      Photo
-                      <input type="file" accept="image/jpeg,image/png,image/webp" className="upload-input" onChange={(e) => handlePhotoUpload('offers', offer.id, e.target.files?.[0])} />
+                      {offer.photoStorageId ? 'Replace Photo' : 'Photo'}
+                      <input
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp"
+                        className="upload-input"
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          e.currentTarget.value = '';
+                          void handlePhotoUpload('offers', offer.id, file);
+                        }}
+                      />
                     </label>
+                    {(offer.photoStorageId || offer.photoUrl) ? (
+                      <button
+                        type="button"
+                        className="link-btn"
+                        disabled={busy}
+                        onClick={() => handlePhotoRemove('offers', offer.id)}
+                        aria-label="Remove offer photo"
+                        title="Remove photo"
+                        style={{ minWidth: 34, paddingInline: 9 }}
+                      >
+                        {renderRemoveCrossIcon()}
+                      </button>
+                    ) : null}
                     <button type="button" className="link-btn" disabled={busy} onClick={() => handleOfferState(offer, { isPinned: !offer.isPinned })}>
                       {offer.isPinned ? 'Unpin' : 'Pin'}
                     </button>
@@ -1622,6 +1676,35 @@ export default function MenuClient({ initialData }: { initialData: MenuPayload }
                   <article key={item.id} className="pos-dish-card">
                     <div className="pos-dish-thumb">
                       <ProductImage name={item.name} photo={item.photoStorageId} photoUrl={item.photoUrl} />
+                      {(item.photoStorageId || item.photoUrl) ? (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => handlePhotoRemove('items', item.id)}
+                          aria-label={`Remove photo for ${item.name}`}
+                          title="Remove photo"
+                          style={{
+                            position: 'absolute',
+                            top: 10,
+                            left: 10,
+                            width: 34,
+                            height: 34,
+                            borderRadius: 999,
+                            border: '1.5px solid rgba(255, 255, 255, 0.88)',
+                            background: 'rgba(24, 18, 20, 0.78)',
+                            color: '#fff',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            cursor: busy ? 'not-allowed' : 'pointer',
+                            boxShadow: '0 2px 8px rgba(0, 0, 0, 0.28)',
+                            padding: 0,
+                            zIndex: 2,
+                          }}
+                        >
+                          {renderRemoveCrossIcon()}
+                        </button>
+                      ) : null}
                       <span
                         className={`status-pill ${item.isEffectivelyAvailable ? 'pill-ok' : 'pill-danger'}`}
                         style={{ position: 'absolute', top: 10, right: 10 }}
@@ -1744,7 +1827,11 @@ export default function MenuClient({ initialData }: { initialData: MenuPayload }
                             accept="image/jpeg,image/png,image/webp"
                             className="upload-input"
                             aria-label={`Upload photo for ${item.name}`}
-                            onChange={(e) => handlePhotoUpload('items', item.id, e.target.files?.[0])}
+                            onChange={(e) => {
+                              const file = e.target.files?.[0];
+                              e.currentTarget.value = '';
+                              void handlePhotoUpload('items', item.id, file);
+                            }}
                           />
                         </label>
                         <button

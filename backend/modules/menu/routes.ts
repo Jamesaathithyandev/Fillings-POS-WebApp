@@ -27,6 +27,8 @@ import {
 import {
   downloadMenuPhoto,
   MAX_PHOTO_BYTES,
+  removeItemPhoto,
+  removeOfferPhoto,
   uploadItemPhoto,
   uploadOfferPhoto,
 } from './storage';
@@ -143,6 +145,21 @@ export function createMenuRouter(): Router {
     }
   });
 
+  async function handleDeletePhoto(
+    removeFn: typeof removeItemPhoto,
+    id: string,
+  ): Promise<{ status: number; body: Record<string, unknown> }> {
+    const pool = getPostgresPool();
+    if (!pool) return { status: 503, body: { error: 'Database unavailable.' } };
+    try {
+      await removeFn(pool, id);
+      return { status: 200, body: { ok: true } };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Photo removal failed.';
+      return { status: msg.includes('not found') ? 404 : 400, body: { error: msg } };
+    }
+  }
+
   router.post(
     '/items/:id/photo',
     express.raw({ type: ['image/jpeg', 'image/png', 'image/webp'], limit: MAX_PHOTO_BYTES }),
@@ -160,6 +177,11 @@ export function createMenuRouter(): Router {
       }
     },
   );
+
+  router.delete('/items/:id/photo', async (req, res) => {
+    const result = await handleDeletePhoto(removeItemPhoto, req.params.id);
+    res.status(result.status).json(result.body);
+  });
 
   router.post('/offers', async (req, res) => {
     const pool = getPostgresPool();
@@ -214,6 +236,11 @@ export function createMenuRouter(): Router {
       }
     },
   );
+
+  router.delete('/offers/:id/photo', async (req, res) => {
+    const result = await handleDeletePhoto(removeOfferPhoto, req.params.id);
+    res.status(result.status).json(result.body);
+  });
 
   // Stage 3: Daily Rules & Picks + Festive Calendar routes
   router.post('/daily-rules', async (req, res) => {
