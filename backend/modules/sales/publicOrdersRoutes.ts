@@ -7,6 +7,7 @@ import {
 import {
   appendGuestOrderItems,
   loadAuthorizedGuestOrder,
+  loadAuthorizedGuestOrders,
   submitGuestQrOrder,
 } from './qrOrderService';
 import { SalesError } from './service';
@@ -19,17 +20,17 @@ export function createPublicOrdersRouter(): Router {
   router.get('/active', async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     const pool = getPostgresPool();
-    if (!pool) return res.json({ order: null });
+    if (!pool) return res.json({ order: null, orders: [] });
 
     const entries = parseAuthorizedGuestOrders(req.headers.cookie);
-    if (entries.length === 0) return res.json({ order: null });
+    if (entries.length === 0) return res.json({ order: null, orders: [] });
 
     const preferredId = typeof req.query.orderId === 'string' ? req.query.orderId : undefined;
     try {
-      const order = await loadAuthorizedGuestOrder(pool, entries, preferredId);
-      return res.json({ order });
+      const payload = await loadAuthorizedGuestOrders(pool, entries, preferredId);
+      return res.json(payload);
     } catch {
-      return res.json({ order: null });
+      return res.json({ order: null, orders: [] });
     }
   });
 

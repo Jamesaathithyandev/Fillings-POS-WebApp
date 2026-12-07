@@ -671,19 +671,11 @@ export async function submitGuestQrOrder(
   }
 }
 
-export async function loadAuthorizedGuestOrder(
+async function loadSingleAuthorizedGuestOrder(
   pool: Pool,
-  entries: Array<{ orderId: string; token: string }>,
-  preferredOrderId?: string,
+  candidate: { orderId: string; token: string },
+  taxLabel: string,
 ): Promise<PublicGuestOrderView | null> {
-  if (entries.length === 0) return null;
-  const candidate = preferredOrderId
-    ? entries.find((e) => e.orderId === preferredOrderId)
-    : entries[0];
-  if (!candidate) return null;
-
-  const publicCheckout = await getPublicQrCheckoutConfig(pool);
-
   // Check active held orders first
   const heldRes = await pool.query<{
     id: string;
@@ -711,7 +703,7 @@ export async function loadAuthorizedGuestOrder(
   const row = heldRes.rows[0];
   if (row) {
     if (!verifyGuestTokenHash(candidate.token, row.guest_token_hash)) return null;
-    return buildPublicOrderFromHeldRow(row, publicCheckout.taxLabel);
+    return buildPublicOrderFromHeldRow(row, taxLabel);
   }
 
   // Otherwise check closed/paid sales_bills with matching guest_token_hash
@@ -724,7 +716,41 @@ export async function loadAuthorizedGuestOrder(
     return null;
   }
   const bill = await loadBillById(pool, billMeta.id);
-  return bill ? buildPublicOrderFromPaidBill(bill, publicCheckout.taxLabel) : null;
+  return bill ? buildPublicOrderFromPaidBill(bill, taxLabel) : null;
+}
+
+export async function loadAuthorizedGuestOrder(
+  pool: Pool,
+  entries: Array<{ orderId: string; token: string }>,
+  preferredOrderId?: string,
+): Promise<PublicGuestOrderView | null> {
+  if (entries.length === 0) return null;
+  const candidate = preferredOrderId
+    ? entries.find((e) => e.orderId === preferredOrderId)
+    : entries[0];
+  if (!candidate) return null;
+
+  const publicCheckout = await getPublicQrCheckoutConfig(pool);
+  return loadSingleAuthorizedGuestOrder(pool, candidate, publicCheckout.taxLabel);
+}
+
+export async function loadAuthorizedGuestOrders(
+  pool: Pool,
+  entries: Array<{ orderId: string; token: string }>,
+  preferredOrderId?: string,
+): Promise<{ order: PublicGuestOrderView | null; orders: PublicGuestOrderView[] }> {
+  if (entries.length === 0) return { order: null, orders: [] };
+  const publicCheckout = await getPublicQrCheckoutConfig(pool);
+  const loaded = await Promise.all(
+    entries.map((entry) => loadSingleAuthorizedGuestOrder(pool, entry, publicCheckout.taxLabel)),
+  );
+  const orders = loaded.filter((o): o is PublicGuestOrderView => o !== null);
+  const order =
+    (preferredOrderId ? orders.find((o) => o.orderId === preferredOrderId) : undefined) ??
+    orders.find((o) => !o.isPaid && o.kitchenStatus !== 'cancelled') ??
+    orders[0] ??
+    null;
+  return { order, orders };
 }
 
 export async function appendGuestOrderItems(
