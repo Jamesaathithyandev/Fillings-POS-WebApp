@@ -204,29 +204,6 @@ export default function AppShell({
                 DEMO MODE
               </span>
             )}
-            <button
-              type="button"
-              className={qrAlertState.blocked ? 'btn-danger' : qrAlertState.unlocked ? 'status-pill pill-ok' : 'link-btn'}
-              style={{
-                minHeight: 30,
-                padding: '3px 10px',
-                fontSize: '0.74rem',
-                borderRadius: 999,
-                cursor: 'pointer',
-              }}
-              onClick={() => window.dispatchEvent(new Event('fillings:unlock-qr-audio'))}
-              title={
-                qrAlertState.unlocked
-                  ? 'Radar alarm audio ready for incoming QR orders'
-                  : 'Click once to arm continuous Radar sound for incoming QR orders'
-              }
-            >
-              {qrAlertState.blocked
-                ? 'Enable QR Alarm Sound'
-                : qrAlertState.unlocked
-                  ? 'QR Alarm Ready'
-                  : 'Arm QR Sound'}
-            </button>
             {controls}
           </div>
         </header>

@@ -1701,7 +1701,7 @@ form:not(.login-form) > div:last-child:has(> button[type='submit']),
   grid-template-columns: 1fr 44%;
   align-items: center;
   background: var(--grad);
-  color: var(--ink);
+  color: var(--surface);
   padding: var(--s6);
   gap: var(--s3);
   border-radius: var(--radius-xl);
@@ -1830,7 +1830,7 @@ form:not(.login-form) > div:last-child:has(> button[type='submit']),
   gap: var(--s4);
   padding: var(--s4);
   background: var(--grad);
-  color: var(--ink);
+  color: var(--surface);
   border-radius: var(--radius-lg);
 }
 .pick-summary strong {
