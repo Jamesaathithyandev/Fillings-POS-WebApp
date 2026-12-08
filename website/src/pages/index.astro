@@ -1,0 +1,252 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import MenuCard from '../components/MenuCard.astro';
+import { CAFE, CAFE_FAQS, PLANNED_CATEGORIES } from '../data/cafe';
+import { buildFaqSchema, formatRupeesFromPaise } from '../lib/seo';
+import { loadStorefrontCatalog } from '../lib/supabaseMenu';
+
+Astro.response.headers.set('Cache-Control', 'public, max-age=60, s-maxage=60, stale-while-revalidate=600');
+
+const catalog = await loadStorefrontCatalog();
+
+// Showcase featured/popular/special items from live DB cleanly
+const signatureItems = catalog.items
+  .filter((i) => i.isAvailable && (i.isSpecial || i.isRecommended || i.isNew))
+  .slice(0, 6);
+const featuredItems =
+  signatureItems.length > 0
+    ? signatureItems
+    : catalog.items.filter((i) => i.isAvailable).slice(0, 6);
+
+const homeCategories =
+  catalog.categories.length > 0
+    ? catalog.categories.map((c) => ({
+        title: c.name,
+        slug: c.slug,
+        description: c.shortDescription,
+        image: c.fallbackImage,
+        count: c.itemCount,
+      }))
+    : PLANNED_CATEGORIES.map((c) => ({
+        title: c.title,
+        slug: c.slug,
+        description: c.shortDescription,
+        image: c.fallbackImage,
+        count: 0,
+      }));
+
+const homeFaqs = CAFE_FAQS.slice(0, 5);
+---
+
+<BaseLayout
+  title="Fillings Cafe · Cheran Ma Nagar, Coimbatore | Food, Coffee & Shakes"
+  description="Fillings Cafe in Cheran Ma Nagar, Coimbatore near SITRA, Nehru Nagar & Coimbatore International Airport. Open 9 AM–11 PM daily for Veg & Non-Veg BBQ grills, burgers, wraps, pasta, shakes & fresh juices."
+  canonicalPath="/"
+  ogImage="/design/coffee-sandwich-combo.png"
+  categories={catalog.categories}
+  schemas={[buildFaqSchema(homeFaqs)]}
+>
+  <section class="hero">
+    <div class="container hero-grid">
+      <div>
+        <span class="eyebrow">Cheran Ma Nagar · Near SITRA, Nehru Nagar &amp; Airport</span>
+        <h1>Freshly Grilled Food, Burgers, Shakes &amp; Coffee in Coimbatore</h1>
+        <p class="lead">
+          Welcome to <strong>{CAFE.name}</strong>—your everyday hangout spot in{' '}
+          <strong>Cheran Ma Nagar</strong> just minutes from <strong>SITRA</strong>,{' '}
+          <strong>Nehru Nagar</strong>, and <strong>Coimbatore International Airport</strong>. Open
+          daily <strong>{CAFE.hoursDisplay}</strong> for <strong>Veg &amp; Non-Veg</strong> dine-in,
+          quick takeaway, and local delivery within {CAFE.deliveryRadiusKm} km.
+        </p>
+
+        <div class="cta-row">
+          <a class="btn btn-primary" href="/menu">Explore Live Menu</a>
+          <a class="btn btn-whatsapp" href={CAFE.whatsappHref} target="_blank" rel="noopener noreferrer">
+            WhatsApp Order (3 km)
+          </a>
+          <a class="btn btn-secondary" href={CAFE.links.googleMaps} target="_blank" rel="noopener noreferrer">
+            Directions
+          </a>
+        </div>
+      </div>
+
+      <aside class="hero-frame" aria-label="Fillings Cafe Highlights">
+        <img
+          class="hero-photo"
+          src="/design/coffee-sandwich-combo.png"
+          alt="Fillings Cafe freshly prepared sandwiches and chilled coffee combo in Cheran Ma Nagar, Coimbatore"
+          width="800"
+          height="600"
+          fetchpriority="high"
+          loading="eager"
+        />
+        <div class="hero-badge-card">
+          <img
+            src="/design/qr/04-Mascot.svg"
+            alt=""
+            width="52"
+            height="52"
+          />
+          <div>
+            <strong>Open {CAFE.hoursDisplay}</strong>
+            <p>Indoor &amp; outdoor seating · Free Wi-Fi &amp; sockets · Limited parking · Zomato &amp; 3 km direct delivery.</p>
+          </div>
+        </div>
+      </aside>
+    </div>
+  </section>
+
+  {
+    catalog.festival && (
+      <section class="section-tight" aria-label="Current Event">
+        <div class="container">
+          <div class="notice-banner">
+            <strong>{catalog.festival.headline}</strong> — {catalog.festival.subtitle}{' '}
+            <a href="/offers">See active offers &rarr;</a>
+          </div>
+        </div>
+      </section>
+    )
+  }
+
+  <section class="section section-tinted">
+    <div class="container">
+      <h2>Built for Hangouts, Work Sessions &amp; Quick Stops</h2>
+      <p>
+        Whether you are catching up near SITRA, stopping by from Nehru Nagar, or waiting before a
+        flight from Coimbatore International Airport, we keep our doors open till 11 PM every night.
+      </p>
+      <div class="grid-3">
+        {
+          CAFE.amenities.map((a) => (
+            <article class="card">
+              <h3>{a.label}</h3>
+              <p class="menu-card-meta">{a.detail}</p>
+            </article>
+          ))
+        }
+      </div>
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="container">
+      <div class="menu-card-footer">
+        <div>
+          <h2>Browse Our Menu by Category</h2>
+          <p>
+            Live categories and dishes fetched directly from our cafe database so availability and
+            pricing match in-store.
+          </p>
+        </div>
+        <a class="btn btn-secondary" href="/menu">View Full Menu &rarr;</a>
+      </div>
+
+      <div class="grid-4">
+        {
+          homeCategories.map((cat) => (
+            <a class="card card-link" href={`/menu/${cat.slug}`}>
+              <img
+                class="card-photo"
+                src={cat.image}
+                alt={`${cat.title} at Fillings Cafe Coimbatore`}
+                width="480"
+                height="300"
+                loading="lazy"
+              />
+              <h3 class="menu-card-title">{cat.title}</h3>
+              <p class="menu-card-meta">{cat.description}</p>
+              {cat.count > 0 && (
+                <span class="tag-pill">{cat.count} item{cat.count === 1 ? '' : 's'} live</span>
+              )}
+            </a>
+          ))
+        }
+      </div>
+    </div>
+  </section>
+
+  {
+    featuredItems.length > 0 && (
+      <section class="section section-tinted">
+        <div class="container">
+          <div class="menu-card-footer">
+            <div>
+              <h2>Popular Picks &amp; Fresh Highlights</h2>
+              <p>
+                Pulled directly from our live cafe menu—including highlighted specials and crowd favorites.
+              </p>
+            </div>
+            <a class="btn btn-primary" href="/order">Order Now</a>
+          </div>
+
+          {catalog.notice && <p class="notice-banner">{catalog.notice}</p>}
+
+          <div class="grid-3">
+            {featuredItems.map((item) => <MenuCard item={item} showCategoryLink={true} />)}
+          </div>
+        </div>
+      </section>
+    )
+  }
+
+  {
+    catalog.offers.length > 0 && (
+      <section class="section">
+        <div class="container">
+          <div class="menu-card-footer">
+            <div>
+              <h2>Current Combos &amp; Offers</h2>
+              <p>Fresh deals available right now for dine-in and direct takeaway.</p>
+            </div>
+            <a class="btn btn-secondary" href="/offers">All Offers &rarr;</a>
+          </div>
+
+          <div class="grid-3">
+            {catalog.offers.slice(0, 3).map((off) => (
+              <article class="card">
+                <span class="tag-pill">Live Offer</span>
+                <h3>{off.headline}</h3>
+                {off.description && <p class="menu-card-desc">{off.description}</p>}
+                <div class="menu-card-footer">
+                  <span class="price-tag">
+                    {off.regularPricePaise !== null && off.dealPricePaise !== null && off.regularPricePaise > off.dealPricePaise && (
+                      <span class="price-strike">{formatRupeesFromPaise(off.regularPricePaise)}</span>
+                    )}
+                    {off.dealPricePaise !== null ? formatRupeesFromPaise(off.dealPricePaise) : 'Special Deal'}
+                  </span>
+                  <a href="/offers">View details &rarr;</a>
+                </div>
+              </article>
+            ))}
+          </div>
+        </div>
+      </section>
+    )
+  }
+
+  <section class="section section-tinted">
+    <div class="container stack-md">
+      <div>
+        <h2 id="home-faq-title">Quick Answers About Visiting Fillings Cafe</h2>
+        <p>Everything you need to know about location, timings, parking, and ordering in Coimbatore.</p>
+      </div>
+      <div class="faq-list" aria-labelledby="home-faq-title">
+        {
+          homeFaqs.map((faq) => (
+            <details>
+              <summary>{faq.question}</summary>
+              <div class="faq-answer">
+                <p>{faq.answer}</p>
+              </div>
+            </details>
+          ))
+        }
+      </div>
+      <div class="cta-row">
+        <a class="btn btn-secondary" href="/faq">See All FAQs</a>
+        <a class="btn btn-primary" href="/catering">Enquire About Catering &amp; Events</a>
+      </div>
+    </div>
+  </section>
+</BaseLayout>

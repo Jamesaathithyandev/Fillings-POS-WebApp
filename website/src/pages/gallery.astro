@@ -1,0 +1,114 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import Breadcrumbs from '../components/Breadcrumbs.astro';
+import { CAFE } from '../data/cafe';
+import { buildBreadcrumbSchema } from '../lib/seo';
+import { loadStorefrontCatalog } from '../lib/supabaseMenu';
+
+Astro.response.headers.set('Cache-Control', 'public, max-age=60, s-maxage=60, stale-while-revalidate=600');
+
+const catalog = await loadStorefrontCatalog();
+
+const galleryItems = [
+  {
+    src: '/design/coffee-sandwich-combo.png',
+    alt: 'Freshly toasted sandwich and chilled coffee pairing at Fillings Cafe Coimbatore',
+    caption: 'Toasted sandwiches & chilled cafe coffee',
+  },
+  {
+    src: '/design/paneer-tikka-sandwich.webp',
+    alt: 'Grilled Paneer Tikka Sandwich served at Fillings Cafe Cheran Ma Nagar',
+    caption: 'Grilled Paneer Tikka Sandwich',
+  },
+  {
+    src: '/design/iced-vietnamese-coffee.webp',
+    alt: 'Iced Vietnamese Coffee served cold at Fillings Cafe near SITRA Coimbatore',
+    caption: 'Chilled Iced Coffees & Cold Brews',
+  },
+  {
+    src: '/design/peri-peri-fries.webp',
+    alt: 'Crispy Peri-Peri Fries snack plate at Fillings Cafe Coimbatore',
+    caption: 'Crisp Cafe Fries & Shareables',
+  },
+  {
+    src: '/design/margherita-pizza.webp',
+    alt: 'Warm freshly baked crust plate served at Fillings Cafe',
+    caption: 'Hot Oven-Baked Specials',
+  },
+  {
+    src: '/design/strawberry-shake.webp',
+    alt: 'Thick strawberry vanilla milkshake served at Fillings Cafe Cheran Ma Nagar',
+    caption: 'Thick Shakes, Mojitos & Coolers',
+  },
+  {
+    src: '/design/chocolate-brownie.webp',
+    alt: 'Warm chocolate brownie dessert at Fillings Cafe Coimbatore',
+    caption: 'Chocolate Brownies & Desserts',
+  },
+];
+
+const crumbs = [
+  { name: 'Home', href: '/' },
+  { name: 'Gallery', href: '/gallery' },
+];
+---
+
+<BaseLayout
+  title="Gallery · Food, Coffee & Cafe Vibe in Coimbatore | Fillings Cafe"
+  description="Photos of Fillings Cafe food, drinks, and brand craft in Cheran Ma Nagar, Coimbatore near SITRA, Nehru Nagar & Coimbatore International Airport."
+  canonicalPath="/gallery"
+  categories={catalog.categories}
+  schemas={[buildBreadcrumbSchema(crumbs)]}
+>
+  <section class="section">
+    <div class="container stack-md">
+      <div>
+        <Breadcrumbs items={crumbs} />
+        <h1>Fillings Cafe Gallery</h1>
+        <p class="lead">
+          A look at our cafe plates, shakes, and iced brews in Cheran Ma Nagar, Coimbatore. Follow{' '}
+          <a href={CAFE.links.instagram} target="_blank" rel="noopener noreferrer">@fillingscafe</a>{' '}
+          for our latest daily reels, new grills, and seasonal additions.
+        </p>
+      </div>
+
+      <div class="notice-banner">
+        <strong>Real Cafe Space Photos Updating Soon:</strong> Below are our current signature food
+        and drink visuals. High-resolution photos of our indoor seating, outdoor patio, and BBQ grill
+        counter can be dropped straight in cleanly as they’re added.
+      </div>
+
+      <div class="grid-3">
+        {
+          galleryItems.map((img) => (
+            <figure class="card">
+              <img
+                class="card-photo"
+                src={img.src}
+                alt={img.alt}
+                width="640"
+                height="400"
+                loading="lazy"
+              />
+              <figcaption class="menu-card-meta">
+                <strong>{img.caption}</strong>
+              </figcaption>
+            </figure>
+          ))
+        }
+      </div>
+
+      <div class="cta-row">
+        <a class="btn btn-primary" href="/menu">Explore Live Menu</a>
+        <a
+          class="btn btn-secondary"
+          href={CAFE.links.instagram}
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          See More on Instagram
+        </a>
+      </div>
+    </div>
+  </section>
+</BaseLayout>

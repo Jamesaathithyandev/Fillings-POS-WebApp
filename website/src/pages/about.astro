@@ -1,0 +1,80 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import Breadcrumbs from '../components/Breadcrumbs.astro';
+import { CAFE } from '../data/cafe';
+import { buildBreadcrumbSchema } from '../lib/seo';
+import { loadStorefrontCatalog } from '../lib/supabaseMenu';
+
+Astro.response.headers.set('Cache-Control', 'public, max-age=60, s-maxage=60, stale-while-revalidate=600');
+
+const catalog = await loadStorefrontCatalog();
+
+const crumbs = [
+  { name: 'Home', href: '/' },
+  { name: 'About', href: '/about' },
+];
+---
+
+<BaseLayout
+  title="About Fillings Cafe · Cheran Ma Nagar, Coimbatore"
+  description="Learn about Fillings Cafe in Cheran Ma Nagar, Coimbatore near SITRA, Nehru Nagar & Coimbatore International Airport—open daily 9 AM to 11 PM for Veg & Non-Veg comfort food and coffee."
+  canonicalPath="/about"
+  categories={catalog.categories}
+  schemas={[buildBreadcrumbSchema(crumbs)]}
+>
+  <section class="section">
+    <div class="container stack-md">
+      <div>
+        <Breadcrumbs items={crumbs} />
+        <h1>Our Story · Fillings Cafe, Coimbatore</h1>
+        <p class="lead">
+          A neighborhood cafe built for honest flavours, relaxed conversations, and long focus
+          sessions in Cheran Ma Nagar—open every day from <strong>{CAFE.hoursDisplay}</strong>.
+        </p>
+      </div>
+
+      <div class="grid-2">
+        <article class="card">
+          <h2>Food Crafted Fresh for Veg &amp; Non-Veg Guests</h2>
+          <p>
+            Our kitchen covers everything groups look for under one roof: smoky{' '}
+            <strong>BBQ &amp; Grills</strong>, juicy <strong>Burgers</strong>, toasted{' '}
+            <strong>Wraps &amp; Sandwiches</strong>, crispy{' '}
+            <strong>Fried Chicken &amp; Snacks</strong>, comforting{' '}
+            <strong>Pasta, Maggie &amp; Omelettes</strong>, plus chilled{' '}
+            <strong>Shakes, Mojitos &amp; Fresh Juices</strong>.
+          </p>
+          <p>
+            Every dish is listed with clear dietary indicators so mixed vegetarian and non-vegetarian
+            groups can order together comfortably.
+          </p>
+        </article>
+
+        <article class="card">
+          <h2>Designed for Students, Professionals &amp; Travellers</h2>
+          <p>
+            Located minutes from <strong>SITRA</strong>, <strong>Nehru Nagar</strong>, and{' '}
+            <strong>Coimbatore International Airport</strong>, Fillings Cafe gives you both indoor
+            seating and open outdoor tables.
+          </p>
+          <p>
+            With <strong>free Wi-Fi</strong>, accessible <strong>power sockets</strong>, limited
+            on-site parking, takeaway counter service, and <strong>3 km direct local delivery</strong>,
+            you can drop in for a quiet coffee, a late-night snack before 11 PM, or an easy bite
+            before your flight.
+          </p>
+        </article>
+      </div>
+
+      <div class="card">
+        <div class="cta-row">
+          <a class="btn btn-primary" href="/menu">Explore Live Menu</a>
+          <a class="btn btn-secondary" href="/contact">Find Us Near SITRA &amp; Airport</a>
+          <a class="btn btn-whatsapp" href={CAFE.whatsappHref} target="_blank" rel="noopener noreferrer">
+            WhatsApp {CAFE.phoneDisplay}
+          </a>
+        </div>
+      </div>
+    </div>
+  </section>
+</BaseLayout>

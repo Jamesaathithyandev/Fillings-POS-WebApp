@@ -1,0 +1,38 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import { CAFE } from '../data/cafe';
+import { loadStorefrontCatalog } from '../lib/supabaseMenu';
+
+Astro.response.status = 404;
+
+const catalog = await loadStorefrontCatalog();
+---
+
+<BaseLayout
+  title="Page Not Found (404) | Fillings Cafe"
+  description="The page you requested could not be found on Fillings Cafe. Explore our live Coimbatore menu, offers, and directions."
+  canonicalPath="/404"
+  noindex={true}
+  categories={catalog.categories}
+>
+  <section class="section">
+    <div class="container">
+      <div class="card stack-md">
+        <span class="tag-pill">404 · Page Not Found</span>
+        <h1>We could not find that page</h1>
+        <p class="lead">
+          The link may have moved or is no longer active. Browse our live Coimbatore menu, check
+          today’s offers, or reach Fillings Cafe directly.
+        </p>
+        <div class="cta-row">
+          <a class="btn btn-primary" href="/">Go to Homepage</a>
+          <a class="btn btn-secondary" href="/menu">View Live Menu</a>
+          <a class="btn btn-secondary" href="/contact">Visit &amp; Directions</a>
+          <a class="btn btn-whatsapp" href={CAFE.whatsappHref} target="_blank" rel="noopener noreferrer">
+            WhatsApp {CAFE.phoneDisplay}
+          </a>
+        </div>
+      </div>
+    </div>
+  </section>
+</BaseLayout>

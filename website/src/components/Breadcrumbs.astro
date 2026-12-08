@@ -1,0 +1,31 @@
+---
+export interface BreadcrumbEntry {
+  name: string;
+  href?: string;
+}
+
+interface Props {
+  items: BreadcrumbEntry[];
+}
+
+const { items } = Astro.props;
+---
+
+<nav aria-label="Breadcrumb">
+  <ol class="breadcrumb">
+    {
+      items.map((item, idx) => (
+        <>
+          {idx > 0 && <li aria-hidden="true">/</li>}
+          <li>
+            {item.href && idx < items.length - 1 ? (
+              <a href={item.href}>{item.name}</a>
+            ) : (
+              <span aria-current="page">{item.name}</span>
+            )}
+          </li>
+        </>
+      ))
+    }
+  </ol>
+</nav>

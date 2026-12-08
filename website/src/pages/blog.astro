@@ -1,0 +1,49 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import Breadcrumbs from '../components/Breadcrumbs.astro';
+import { CAFE } from '../data/cafe';
+import { loadStorefrontCatalog } from '../lib/supabaseMenu';
+
+Astro.response.headers.set('Cache-Control', 'public, max-age=60, s-maxage=60, stale-while-revalidate=600');
+
+const catalog = await loadStorefrontCatalog();
+
+const crumbs = [
+  { name: 'Home', href: '/' },
+  { name: 'Blog', href: '/blog' },
+];
+---
+
+<BaseLayout
+  title="Stories & Local Guides | Fillings Cafe Coimbatore"
+  description="Upcoming seasonal recipes, coffee guides, and neighborhood notes from Fillings Cafe in Cheran Ma Nagar, Coimbatore."
+  canonicalPath="/blog"
+  noindex={true}
+  categories={catalog.categories}
+>
+  <section class="section">
+    <div class="container stack-md">
+      <div>
+        <Breadcrumbs items={crumbs} />
+        <h1>Fillings Cafe Journal</h1>
+        <p class="lead">
+          Our local Coimbatore stories, new grill launches, and coffee notes are coming soon.
+          *(Kept non-indexed until full articles are published so search engines only index complete content.)*
+        </p>
+      </div>
+
+      <div class="card">
+        <h2>Explore Live Updates Right Now</h2>
+        <p>
+          For daily reels and kitchen launches today, follow{' '}
+          <a href={CAFE.links.instagram} target="_blank" rel="noopener noreferrer">@fillingscafe</a>{' '}
+          or browse our live menu.
+        </p>
+        <div class="cta-row">
+          <a class="btn btn-primary" href="/menu">Explore Live Menu</a>
+          <a class="btn btn-secondary" href="/offers">View Current Offers</a>
+        </div>
+      </div>
+    </div>
+  </section>
+</BaseLayout>

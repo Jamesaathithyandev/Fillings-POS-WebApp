@@ -1,0 +1,98 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import Breadcrumbs from '../components/Breadcrumbs.astro';
+import { CAFE } from '../data/cafe';
+import { buildBreadcrumbSchema } from '../lib/seo';
+import { loadStorefrontCatalog } from '../lib/supabaseMenu';
+
+Astro.response.headers.set('Cache-Control', 'public, max-age=60, s-maxage=60, stale-while-revalidate=600');
+
+const catalog = await loadStorefrontCatalog();
+
+const crumbs = [
+  { name: 'Home', href: '/' },
+  { name: 'Order Online', href: '/order' },
+];
+---
+
+<BaseLayout
+  title="Order Online · Delivery Within 3 km & Takeaway | Fillings Cafe"
+  description="Order from Fillings Cafe in Cheran Ma Nagar, Coimbatore: direct WhatsApp delivery within 3 km, phone takeaway pickup on 08220088119, and online ordering on Zomato."
+  canonicalPath="/order"
+  categories={catalog.categories}
+  schemas={[buildBreadcrumbSchema(crumbs)]}
+>
+  <section class="section">
+    <div class="container stack-md">
+      <div>
+        <Breadcrumbs items={crumbs} />
+        <h1>Order From Fillings Cafe Coimbatore</h1>
+        <p class="lead">
+          Open <strong>{CAFE.hoursDisplay}</strong>. Order directly for quick takeaway or delivery
+          within <strong>{CAFE.deliveryRadiusKm} km</strong> around Cheran Ma Nagar, SITRA &amp;
+          Nehru Nagar, or order through Zomato.
+        </p>
+      </div>
+
+      <div class="grid-2">
+        <article class="card">
+          <span class="tag-pill">Direct · Best Pricing</span>
+          <h2>WhatsApp Direct Order (Takeaway or 3 km Delivery)</h2>
+          <p>
+            Send us your dish names on WhatsApp and let us know whether you want counter takeaway
+            pickup or delivery within <strong>3 km</strong> of Cheran Ma Nagar / SITRA / Nehru
+            Nagar.
+          </p>
+          <div class="cta-row">
+            <a
+              class="btn btn-whatsapp"
+              href={CAFE.whatsappHref}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Order on WhatsApp
+            </a>
+            <a class="btn btn-secondary" href={CAFE.phoneHref}>
+              Call {CAFE.phoneDisplay}
+            </a>
+          </div>
+        </article>
+
+        <article class="card">
+          <span class="tag-pill">Delivery Apps</span>
+          <h2>Zomato &amp; Partner Delivery</h2>
+          <p>
+            Prefer delivery app tracking? Order directly from our verified Zomato page—or browse our{' '}
+            <a href="/menu">live cafe menu</a> first to check today’s dishes and prices.
+          </p>
+          <div class="cta-row">
+            <a
+              class="btn btn-primary"
+              href={CAFE.links.zomato}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Order on Zomato
+            </a>
+            <span class="btn btn-secondary" aria-disabled="true">Swiggy · Coming Soon</span>
+          </div>
+        </article>
+      </div>
+
+      <div class="card">
+        <h2>Visit for Dine-In or Quick Counter Pickup</h2>
+        <p>
+          <strong>Address:</strong> {CAFE.address.fullFormatted}<br />
+          <strong>Landmarks:</strong> Near SITRA, Nehru Nagar &amp; Coimbatore International Airport<br />
+          <strong>Parking:</strong> Available (limited) · <strong>Seating:</strong> Indoor &amp; Outdoor with Wi-Fi &amp; sockets
+        </p>
+        <div class="cta-row">
+          <a class="btn btn-secondary" href="/menu">Browse Full Menu</a>
+          <a class="btn btn-secondary" href={CAFE.links.googleMaps} target="_blank" rel="noopener noreferrer">
+            Get Directions on Google Maps
+          </a>
+        </div>
+      </div>
+    </div>
+  </section>
+</BaseLayout>

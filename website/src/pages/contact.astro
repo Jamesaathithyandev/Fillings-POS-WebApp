@@ -1,0 +1,115 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import Breadcrumbs from '../components/Breadcrumbs.astro';
+import { CAFE } from '../data/cafe';
+import { buildBreadcrumbSchema } from '../lib/seo';
+import { loadStorefrontCatalog } from '../lib/supabaseMenu';
+
+Astro.response.headers.set('Cache-Control', 'public, max-age=60, s-maxage=60, stale-while-revalidate=600');
+
+const catalog = await loadStorefrontCatalog();
+
+const crumbs = [
+  { name: 'Home', href: '/' },
+  { name: 'Visit Us', href: '/contact' },
+];
+---
+
+<BaseLayout
+  title="Visit Us · Location, Hours & Parking in Cheran Ma Nagar | Fillings Cafe"
+  description="Visit Fillings Cafe at Cheran Ma Nagar, Coimbatore near SITRA, Nehru Nagar & Coimbatore International Airport. Open daily 9 AM–11 PM with indoor/outdoor seating, free Wi-Fi, power sockets & limited parking."
+  canonicalPath="/contact"
+  categories={catalog.categories}
+  schemas={[buildBreadcrumbSchema(crumbs)]}
+>
+  <section class="section">
+    <div class="container stack-md">
+      <div>
+        <Breadcrumbs items={crumbs} />
+        <h1>Visit Fillings Cafe — Cheran Ma Nagar, Coimbatore</h1>
+        <p class="lead">
+          Conveniently situated near <strong>SITRA</strong>, <strong>Nehru Nagar</strong>, and{' '}
+          <strong>Coimbatore International Airport</strong>. Open every day{' '}
+          <strong>{CAFE.hoursDisplay}</strong>.
+        </p>
+      </div>
+
+      <div class="grid-2">
+        <article class="card">
+          <h2>Address, Hours &amp; Contact</h2>
+          <p>
+            <strong>Cafe Name:</strong> {CAFE.name}<br />
+            <strong>Address:</strong> {CAFE.address.fullFormatted}<br />
+            <strong>Hours:</strong> {CAFE.hoursDisplay} (Monday – Sunday)<br />
+            <strong>Phone / WhatsApp:</strong>{' '}
+            <a href={CAFE.phoneHref}>{CAFE.phoneDisplay}</a>
+          </p>
+          <div class="cta-row">
+            <a
+              class="btn btn-primary"
+              href={CAFE.links.googleMaps}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Open Google Maps Directions
+            </a>
+            <a
+              class="btn btn-whatsapp"
+              href={CAFE.whatsappHref}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              WhatsApp Cafe
+            </a>
+          </div>
+        </article>
+
+        <article class="card">
+          <h2>Seating, Parking &amp; Nearby Landmarks</h2>
+          <ul class="stack-sm">
+            <li>
+              <strong>Nearby Areas:</strong> Easy access from SITRA, Nehru Nagar, Avinashi Road &amp;
+              Coimbatore International Airport.
+            </li>
+            <li>
+              <strong>Seating:</strong> Comfortable indoor seating and airy outdoor tables.
+            </li>
+            <li>
+              <strong>Work &amp; Study Ready:</strong> Free Wi-Fi + accessible power sockets.
+            </li>
+            <li>
+              <strong>Parking:</strong> Parking is available on-site, though capacity is limited.
+            </li>
+            <li>
+              <strong>Takeaway &amp; Delivery:</strong> Quick counter takeaway + direct local delivery
+              within <strong>3 km</strong> (plus Zomato).
+            </li>
+          </ul>
+        </article>
+      </div>
+
+      <div class="card">
+        <h2>Follow or Order Online</h2>
+        <div class="cta-row">
+          <a
+            class="btn btn-secondary"
+            href={CAFE.links.zomato}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            Zomato Page
+          </a>
+          <a
+            class="btn btn-secondary"
+            href={CAFE.links.instagram}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            Instagram @fillingscafe
+          </a>
+          <a class="btn btn-primary" href="/order">See All Order Options</a>
+        </div>
+      </div>
+    </div>
+  </section>
+</BaseLayout>

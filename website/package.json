@@ -1,0 +1,23 @@
+{
+  "name": "fillings-cafe-website",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "astro dev",
+    "build": "astro check && astro build",
+    "preview": "wrangler dev",
+    "check": "astro check"
+  },
+  "dependencies": {
+    "@astrojs/cloudflare": "^14.4.10",
+    "@fontsource-variable/fraunces": "^5.3.1",
+    "@fontsource-variable/nunito": "^5.3.0",
+    "astro": "^7.4.14"
+  },
+  "devDependencies": {
+    "@astrojs/check": "^0.9.8",
+    "typescript": "^5.9.3",
+    "wrangler": "^4.125.0"
+  }
+}

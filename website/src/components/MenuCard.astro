@@ -1,0 +1,85 @@
+---
+import { formatRupeesFromPaise, type PublicMenuItem } from '../lib/seo';
+
+interface Props {
+  item: PublicMenuItem;
+  showCategoryLink?: boolean;
+}
+
+const { item, showCategoryLink = false } = Astro.props;
+
+const dietClass =
+  item.dietary === 'non_veg'
+    ? 'diet-nonveg'
+    : item.dietary === 'egg'
+      ? 'diet-egg'
+      : 'diet-veg';
+
+const dietLabel =
+  item.dietary === 'non_veg'
+    ? 'Non-Veg'
+    : item.dietary === 'egg'
+      ? 'Contains Egg'
+      : 'Pure Veg';
+---
+
+<article class="card" data-diet={item.dietary} data-name={item.name.toLowerCase()}>
+  <img
+    class="card-photo"
+    src={item.photoUrl}
+    alt={`${item.name} — ${item.categoryName} at Fillings Cafe Coimbatore`}
+    width="640"
+    height="400"
+    loading="lazy"
+  />
+  <div class="menu-card-top">
+    <span class={`diet-pill ${dietClass}`}>{dietLabel}</span>
+    {
+      item.isNew ? (
+        <span class="tag-pill">New</span>
+      ) : item.isSpecial ? (
+        <span class="tag-pill">Chef Special</span>
+      ) : item.isRecommended ? (
+        <span class="tag-pill">Popular</span>
+      ) : null
+    }
+  </div>
+  <h3 class="menu-card-title">{item.name}</h3>
+  {
+    showCategoryLink && (
+      <p class="menu-card-meta">
+        In <a href={`/menu/${item.categorySlug}`}>{item.categoryName}</a>
+      </p>
+    )
+  }
+  {item.description && <p class="menu-card-desc">{item.description}</p>}
+
+  {
+    item.sizes.length > 0 && (
+      <p class="menu-card-meta">
+        <strong>Sizes:</strong>{' '}
+        {item.sizes.map((s) => `${s.label} (${formatRupeesFromPaise(s.pricePaise)})`).join(' · ')}
+      </p>
+    )
+  }
+
+  {
+    item.addons.length > 0 && (
+      <p class="menu-card-meta">
+        <strong>Add-ons:</strong>{' '}
+        {item.addons.slice(0, 4).map((a) => `${a.name} (+${formatRupeesFromPaise(a.pricePaise)})`).join(', ')}
+      </p>
+    )
+  }
+
+  <div class="menu-card-footer">
+    <span class="price-tag">{formatRupeesFromPaise(item.pricePaise)}</span>
+    {
+      !item.isAvailable ? (
+        <span class="tag-pill tag-soldout">{item.unavailableReason || 'Sold out'}</span>
+      ) : (
+        <span class="status-available">Available now</span>
+      )
+    }
+  </div>
+</article>

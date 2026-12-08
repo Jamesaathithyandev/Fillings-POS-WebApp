@@ -1,0 +1,177 @@
+---
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import Breadcrumbs from '../../components/Breadcrumbs.astro';
+import MenuCard from '../../components/MenuCard.astro';
+import { PLANNED_CATEGORIES } from '../../data/cafe';
+import { buildBreadcrumbSchema, buildFullMenuSchema } from '../../lib/seo';
+import { loadStorefrontCatalog } from '../../lib/supabaseMenu';
+
+Astro.response.headers.set('Cache-Control', 'public, max-age=60, s-maxage=60, stale-while-revalidate=600');
+
+const catalog = await loadStorefrontCatalog();
+
+const byCategory = new Map<string, typeof catalog.items>();
+for (const item of catalog.items) {
+  const arr = byCategory.get(item.categoryId) ?? [];
+  arr.push(item);
+  byCategory.set(item.categoryId, arr);
+}
+
+const crumbs = [
+  { name: 'Home', href: '/' },
+  { name: 'Menu', href: '/menu' },
+];
+---
+
+<BaseLayout
+  title="Menu · BBQ, Burgers, Pasta, Shakes & Fresh Juices in Coimbatore | Fillings Cafe"
+  description="Browse the live Fillings Cafe menu in Cheran Ma Nagar, Coimbatore (near SITRA, Nehru Nagar & Airport). Veg & Non-Veg BBQ grills, burgers, wraps, sandwiches, pasta, Maggie, shakes, juices & desserts."
+  canonicalPath="/menu"
+  categories={catalog.categories}
+  schemas={[
+    buildBreadcrumbSchema(crumbs),
+    buildFullMenuSchema(catalog.categories, catalog.items),
+  ]}
+>
+  <section class="section">
+    <div class="container">
+      <Breadcrumbs items={crumbs} />
+      <h1>Fillings Cafe Menu — Cheran Ma Nagar, Coimbatore</h1>
+      <p class="lead">
+        Synced directly with our live cafe database. Veg &amp; Non-Veg options freshly made from{' '}
+        <strong>9:00 AM to 11:00 PM daily</strong> near SITRA, Nehru Nagar &amp; Coimbatore Airport.
+      </p>
+
+      {catalog.notice && <div class="notice-banner">{catalog.notice}</div>}
+
+      <div class="category-pills" aria-label="Menu Categories">
+        <a class="cat-pill" href="/menu" aria-current="page">All Categories</a>
+        {
+          (catalog.categories.length > 0
+            ? catalog.categories.map((c) => ({ label: c.name, slug: c.slug }))
+            : PLANNED_CATEGORIES.map((c) => ({ label: c.title, slug: c.slug }))
+          ).map((c) => (
+            <a class="cat-pill" href={`/menu/${c.slug}`}>{c.label}</a>
+          ))
+        }
+      </div>
+
+      <search class="card filter-card">
+        <div class="grid-2">
+          <div class="field">
+            <label for="menu-search">Search dishes on this page</label>
+            <input
+              id="menu-search"
+              type="search"
+              placeholder="Search burgers, grilled chicken, brownie, cold coffee..."
+              autocorrect="off"
+              autocapitalize="none"
+            />
+          </div>
+          <fieldset class="filter-fieldset">
+            <legend class="filter-legend">Dietary Filter</legend>
+            <div class="cta-row">
+              <button type="button" class="btn btn-primary" data-diet-filter="all" aria-pressed="true">All</button>
+              <button type="button" class="btn btn-secondary" data-diet-filter="veg" aria-pressed="false">Pure Veg</button>
+              <button type="button" class="btn btn-secondary" data-diet-filter="non_veg" aria-pressed="false">Non-Veg</button>
+            </div>
+          </fieldset>
+        </div>
+        <p id="menu-filter-status" role="status" aria-live="polite" class="menu-card-meta"></p>
+      </search>
+
+      {
+        catalog.categories.length === 0 ? (
+          <div class="card">
+            <h2>Live Menu Categories Being Prepared</h2>
+            <p>
+              Our online menu reads directly from our cafe database. Explore our planned sections
+              below or reach us on WhatsApp at <a href="tel:+918220088119">08220088119</a> for today’s
+              specials.
+            </p>
+            <div class="grid-4">
+              {PLANNED_CATEGORIES.map((cat) => (
+                <a class="card card-link" href={`/menu/${cat.slug}`}>
+                  <h3>{cat.title}</h3>
+                  <p class="menu-card-meta">{cat.shortDescription}</p>
+                </a>
+              ))}
+            </div>
+          </div>
+        ) : (
+          <div class="stack-md" id="menu-sections-wrap">
+            {catalog.categories.map((cat) => {
+              const catItems = byCategory.get(cat.id) ?? [];
+              if (catItems.length === 0) return null;
+              return (
+                <section class="stack-sm" data-category-section={cat.slug} aria-labelledby={`cat-${cat.slug}`}>
+                  <div class="menu-card-footer">
+                    <div>
+                      <h2 id={`cat-${cat.slug}`}>{cat.name}</h2>
+                      <p class="menu-card-meta">{cat.subtitle || cat.shortDescription}</p>
+                    </div>
+                    <a href={`/menu/${cat.slug}`}>Dedicated {cat.name} page &rarr;</a>
+                  </div>
+                  <div class="grid-3">
+                    {catItems.map((item) => <MenuCard item={item} />)}
+                  </div>
+                </section>
+              );
+            })}
+          </div>
+        )
+      }
+    </div>
+  </section>
+
+  <script is:inline>
+    (() => {
+      const searchInput = document.getElementById('menu-search');
+      const statusEl = document.getElementById('menu-filter-status');
+      const filterBtns = Array.from(document.querySelectorAll('[data-diet-filter]'));
+      const cards = Array.from(document.querySelectorAll('#menu-sections-wrap article[data-diet]'));
+      const sections = Array.from(document.querySelectorAll('#menu-sections-wrap section[data-category-section]'));
+      if (!searchInput || cards.length === 0) return;
+
+      let activeDiet = 'all';
+
+      function applyFilter() {
+        const q = searchInput.value.trim().toLowerCase();
+        let shown = 0;
+        for (const card of cards) {
+          const diet = card.getAttribute('data-diet') || 'veg';
+          const name = card.getAttribute('data-name') || '';
+          const dietOk = activeDiet === 'all' || diet === activeDiet;
+          const queryOk = !q || name.includes(q) || (card.textContent || '').toLowerCase().includes(q);
+          const visible = dietOk && queryOk;
+          card.hidden = !visible;
+          if (visible) shown += 1;
+        }
+        for (const sec of sections) {
+          const hasAny = Array.from(sec.querySelectorAll('article[data-diet]')).some((el) => !el.hidden);
+          sec.hidden = !hasAny;
+        }
+        if (statusEl) {
+          statusEl.textContent =
+            shown === cards.length
+              ? `Showing all ${cards.length} items`
+              : `Showing ${shown} matching item${shown === 1 ? '' : 's'}`;
+        }
+      }
+
+      searchInput.addEventListener('input', applyFilter);
+      for (const btn of filterBtns) {
+        btn.addEventListener('click', () => {
+          activeDiet = btn.getAttribute('data-diet-filter') || 'all';
+          for (const b of filterBtns) {
+            const on = b === btn;
+            b.setAttribute('aria-pressed', on ? 'true' : 'false');
+            b.classList.toggle('btn-primary', on);
+            b.classList.toggle('btn-secondary', !on);
+          }
+          applyFilter();
+        });
+      }
+    })();
+  </script>
+</BaseLayout>

@@ -1,0 +1,66 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import Breadcrumbs from '../components/Breadcrumbs.astro';
+import { CAFE } from '../data/cafe';
+import { buildBreadcrumbSchema } from '../lib/seo';
+import { loadStorefrontCatalog } from '../lib/supabaseMenu';
+
+Astro.response.headers.set('Cache-Control', 'public, max-age=300, s-maxage=300');
+
+const catalog = await loadStorefrontCatalog();
+
+const crumbs = [
+  { name: 'Home', href: '/' },
+  { name: 'Privacy Policy', href: '/privacy' },
+];
+---
+
+<BaseLayout
+  title="Privacy Policy | Fillings Cafe Coimbatore"
+  description="How Fillings Cafe handles catering enquiries, phone/WhatsApp contact details, and website usage."
+  canonicalPath="/privacy"
+  categories={catalog.categories}
+  schemas={[buildBreadcrumbSchema(crumbs)]}
+>
+  <section class="section">
+    <div class="container stack-md">
+      <div>
+        <Breadcrumbs items={crumbs} />
+        <h1>Privacy Policy</h1>
+        <p class="lead">
+          Effective for <strong>fillings.in</strong> — operated by Fillings Cafe, Cheran Ma Nagar,
+          Coimbatore.
+        </p>
+      </div>
+
+      <div class="card stack-sm">
+        <h2>1. Information You Share Directly</h2>
+        <p>
+          When you submit a group/catering enquiry on <code>/catering</code> or message us directly on
+          WhatsApp (<strong>{CAFE.phoneDisplay}</strong>), we only collect the name, phone number,
+          event date, guest count, and notes you choose to provide so we can respond with a quote or
+          fulfill your takeaway / 3 km delivery request.
+        </p>
+
+        <h2>2. Cookies &amp; Analytics</h2>
+        <p>
+          This public website does not require user accounts, does not drop ad-retargeting pixels by
+          default, and runs purely as a fast catalog &amp; contact website.
+        </p>
+
+        <h2>3. Partner Delivery &amp; External Links</h2>
+        <p>
+          Links to Google Maps, Instagram, or Zomato are subject to those third-party platforms’ own
+          privacy notices once you open them.
+        </p>
+
+        <h2>4. Contact &amp; Deletion Requests</h2>
+        <p>
+          If you would like any catering enquiry removed from our records, call or WhatsApp{' '}
+          <a href={CAFE.phoneHref}>{CAFE.phoneDisplay}</a> or visit us at{' '}
+          {CAFE.address.fullFormatted}.
+        </p>
+      </div>
+    </div>
+  </section>
+</BaseLayout>

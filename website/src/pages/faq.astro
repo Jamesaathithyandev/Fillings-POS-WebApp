@@ -1,0 +1,61 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import Breadcrumbs from '../components/Breadcrumbs.astro';
+import { CAFE, CAFE_FAQS } from '../data/cafe';
+import { buildBreadcrumbSchema, buildFaqSchema } from '../lib/seo';
+import { loadStorefrontCatalog } from '../lib/supabaseMenu';
+
+Astro.response.headers.set('Cache-Control', 'public, max-age=60, s-maxage=60, stale-while-revalidate=600');
+
+const catalog = await loadStorefrontCatalog();
+
+const crumbs = [
+  { name: 'Home', href: '/' },
+  { name: 'FAQ', href: '/faq' },
+];
+---
+
+<BaseLayout
+  title="Frequently Asked Questions · Fillings Cafe, Coimbatore"
+  description="Answers about Fillings Cafe hours (9 AM–11 PM), Veg & Non-Veg food, Wi-Fi & power sockets, limited parking, 3 km delivery & catering near SITRA, Nehru Nagar & Coimbatore Airport."
+  canonicalPath="/faq"
+  categories={catalog.categories}
+  schemas={[buildBreadcrumbSchema(crumbs), buildFaqSchema(CAFE_FAQS)]}
+>
+  <section class="section">
+    <div class="container stack-md">
+      <div>
+        <Breadcrumbs items={crumbs} />
+        <h1 id="faq-page-title">Frequently Asked Questions</h1>
+        <p class="lead">
+          Everything visitors in Cheran Ma Nagar, SITRA, Nehru Nagar, and Coimbatore International
+          Airport ask before visiting or ordering from Fillings Cafe.
+        </p>
+      </div>
+
+      <section class="faq-list" aria-labelledby="faq-page-title">
+        {
+          CAFE_FAQS.map((faq) => (
+            <details>
+              <summary>{faq.question}</summary>
+              <div class="faq-answer">
+                <p>{faq.answer}</p>
+              </div>
+            </details>
+          ))
+        }
+      </section>
+
+      <div class="card">
+        <h2>Still have a question?</h2>
+        <p>Reach us directly from {CAFE.hoursDisplay} on phone or WhatsApp.</p>
+        <div class="cta-row">
+          <a class="btn btn-whatsapp" href={CAFE.whatsappHref} target="_blank" rel="noopener noreferrer">
+            WhatsApp {CAFE.phoneDisplay}
+          </a>
+          <a class="btn btn-secondary" href="/contact">Directions &amp; Hours</a>
+        </div>
+      </div>
+    </div>
+  </section>
+</BaseLayout>

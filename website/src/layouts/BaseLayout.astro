@@ -1,0 +1,434 @@
+---
+import '@fontsource-variable/fraunces';
+import '@fontsource-variable/nunito';
+import '../styles/cafe.css';
+import { CAFE, PLANNED_CATEGORIES, SITE_URL } from '../data/cafe';
+import {
+  absoluteUrl,
+  buildCafeEntitySchema,
+  buildWebSiteSchema,
+  type PublicMenuCategory,
+} from '../lib/seo';
+
+interface Props {
+  title: string;
+  description: string;
+  canonicalPath?: string;
+  noindex?: boolean;
+  ogImage?: string;
+  schemas?: Record<string, unknown>[];
+  categories?: PublicMenuCategory[];
+}
+
+const {
+  title,
+  description,
+  canonicalPath = Astro.url.pathname,
+  noindex = false,
+  ogImage = '/design/coffee-sandwich-combo.png',
+  schemas = [],
+  categories = [],
+} = Astro.props;
+
+const canonicalUrl = absoluteUrl(canonicalPath);
+const ogImageUrl = absoluteUrl(ogImage);
+const currentPath = Astro.url.pathname.replace(/\/+$/, '') || '/';
+
+const menuDropdownLinks =
+  categories.length > 0
+    ? categories.map((c) => ({ label: c.name, href: `/menu/${c.slug}` }))
+    : PLANNED_CATEGORIES.map((c) => ({ label: c.title, href: `/menu/${c.slug}` }));
+
+const jsonLdPayload = [
+  buildCafeEntitySchema(),
+  buildWebSiteSchema(),
+  ...schemas,
+];
+
+function isCurrent(href: string): boolean {
+  const cleanHref = href.replace(/\/+$/, '') || '/';
+  return currentPath === cleanHref;
+}
+
+const onMenuSection = currentPath === '/menu' || currentPath.startsWith('/menu/');
+---
+
+<!DOCTYPE html>
+<html lang="en-IN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    <link rel="canonical" href={canonicalUrl} />
+    <meta
+      name="robots"
+      content={noindex
+        ? 'noindex, nofollow'
+        : 'index, follow, max-image-preview:large, max-snippet:-1'}
+    />
+    <meta name="theme-color" content="#6b1222" />
+    <link rel="icon" type="image/svg+xml" href="/design/qr/07-Seal.svg" />
+
+    <!-- Open Graph & WhatsApp / Instagram Previews -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content={CAFE.name} />
+    <meta property="og:locale" content="en_IN" />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:url" content={canonicalUrl} />
+    <meta property="og:image" content={ogImageUrl} />
+    <meta property="og:image:alt" content="Fillings Cafe in Cheran Ma Nagar, Coimbatore" />
+
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content={title} />
+    <meta name="twitter:description" content={description} />
+    <meta name="twitter:image" content={ogImageUrl} />
+
+    {
+      jsonLdPayload.map((schema) => (
+        <script is:inline type="application/ld+json" set:html={JSON.stringify(schema)} />
+      ))
+    }
+  </head>
+  <body>
+    <a href="#content" class="skip-link visually-hidden">Skip to main content</a>
+
+    <header class="site-header" id="site-header">
+      <div class="container header-inner" id="header-inner">
+        <a class="site-brand" href="/" aria-label="Fillings Cafe Home">
+          <img
+            src="/design/qr/01-Wordmark.svg"
+            alt="Fillings Cafe"
+            width="138"
+            height="38"
+          />
+        </a>
+
+        <nav class="site-nav" aria-label="Primary">
+          <button
+            class="menu-button"
+            type="button"
+            popovertarget="site-menu"
+            popovertargetaction="toggle"
+            aria-controls="site-menu"
+          >
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true">
+              <path d="M3 6h18M3 12h18M3 18h18" />
+            </svg>
+            <span>Menu</span>
+          </button>
+
+          <ul id="site-menu" class="site-menu" popover="auto">
+            <li>
+              <a href="/" aria-current={isCurrent('/') ? 'page' : undefined}>Home</a>
+            </li>
+            <li class="nav-dropdown" id="nav-menu-item">
+              <button
+                class="dropdown-trigger"
+                type="button"
+                id="menu-dropdown-trigger"
+                aria-expanded="false"
+                aria-controls="menu-dropdown"
+                popovertarget="menu-dropdown"
+                aria-current={onMenuSection ? 'true' : undefined}
+              >
+                <span>Our Menu</span>
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="m6 9 6 6 6-6" />
+                </svg>
+              </button>
+              <ul id="menu-dropdown" class="dropdown-list">
+                <li>
+                  <a href="/menu" aria-current={isCurrent('/menu') ? 'page' : undefined}>
+                    All Menu Overview
+                  </a>
+                </li>
+                {
+                  menuDropdownLinks.map((cat) => (
+                    <li>
+                      <a
+                        href={cat.href}
+                        aria-current={isCurrent(cat.href) ? 'page' : undefined}
+                      >
+                        {cat.label}
+                      </a>
+                    </li>
+                  ))
+                }
+              </ul>
+            </li>
+            <li>
+              <a href="/offers" aria-current={isCurrent('/offers') ? 'page' : undefined}>Offers</a>
+            </li>
+            <li>
+              <a href="/gallery" aria-current={isCurrent('/gallery') ? 'page' : undefined}>Gallery</a>
+            </li>
+            <li>
+              <a href="/catering" aria-current={isCurrent('/catering') ? 'page' : undefined}>Catering</a>
+            </li>
+            <li>
+              <a href="/about" aria-current={isCurrent('/about') ? 'page' : undefined}>About</a>
+            </li>
+            <li>
+              <a href="/contact" aria-current={isCurrent('/contact') ? 'page' : undefined}>Visit Us</a>
+            </li>
+            <li>
+              <a
+                class="nav-cta"
+                href="/order"
+                aria-current={isCurrent('/order') ? 'page' : undefined}
+              >
+                Order Online
+              </a>
+            </li>
+          </ul>
+        </nav>
+      </div>
+    </header>
+
+    <main id="content" tabindex="-1">
+      <slot />
+    </main>
+
+    <footer class="site-footer">
+      <div class="container">
+        <div class="grid-4">
+          <div class="stack-sm">
+            <img
+              src="/design/qr/07-Seal.svg"
+              alt="Fillings Cafe Coimbatore Seal"
+              width="64"
+              height="64"
+              loading="lazy"
+            />
+            <h2>{CAFE.name}</h2>
+            <p>
+              {CAFE.address.fullFormatted}
+            </p>
+            <p>
+              Near SITRA, Nehru Nagar &amp; Coimbatore International Airport.<br />
+              Open <strong>{CAFE.hoursDisplay}</strong> · Veg &amp; Non-Veg.
+            </p>
+          </div>
+
+          <div class="stack-sm">
+            <h3>Menu Categories</h3>
+            <ul class="footer-links">
+              <li><a href="/menu">Full Live Menu</a></li>
+              {
+                menuDropdownLinks.map((c) => (
+                  <li>
+                    <a href={c.href}>{c.label}</a>
+                  </li>
+                ))
+              }
+            </ul>
+          </div>
+
+          <div class="stack-sm">
+            <h3>Explore Fillings</h3>
+            <ul class="footer-links">
+              <li><a href="/offers">Combos &amp; Offers</a></li>
+              <li><a href="/order">Order Online (3 km Delivery)</a></li>
+              <li><a href="/gallery">Photo Gallery</a></li>
+              <li><a href="/catering">Catering &amp; Group Events</a></li>
+              <li><a href="/about">Our Story</a></li>
+              <li><a href="/faq">FAQs</a></li>
+              <li><a href="/contact">Directions &amp; Map</a></li>
+              <li><a href="/privacy">Privacy Policy</a></li>
+            </ul>
+          </div>
+
+          <div class="stack-sm">
+            <h3>Visit &amp; Order</h3>
+            <ul class="footer-links">
+              <li>
+                Phone / WhatsApp:{' '}
+                <a href={CAFE.phoneHref}>{CAFE.phoneDisplay}</a>
+              </li>
+              <li>
+                <a href={CAFE.whatsappHref} target="_blank" rel="noopener noreferrer">
+                  Message on WhatsApp
+                </a>
+              </li>
+              <li>
+                <a href={CAFE.links.googleMaps} target="_blank" rel="noopener noreferrer">
+                  Open in Google Maps
+                </a>
+              </li>
+              <li>
+                <a href={CAFE.links.zomato} target="_blank" rel="noopener noreferrer">
+                  Order on Zomato
+                </a>
+              </li>
+              <li>
+                <a href={CAFE.links.instagram} target="_blank" rel="noopener noreferrer">
+                  Instagram (@fillingscafe)
+                </a>
+              </li>
+              <li>Swiggy: Coming soon</li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="footer-bottom">
+          <span>&copy; {new Date().getFullYear()} {CAFE.name}, Coimbatore.</span>
+          <span>Live menu fetched directly from cafe catalog · <a href={SITE_URL}>{SITE_URL}</a></span>
+        </div>
+      </div>
+    </footer>
+
+    <script is:inline>
+      (() => {
+        if (!Object.hasOwn(HTMLElement.prototype, 'popover')) {
+          const s = document.createElement('script');
+          s.src = 'https://unpkg.com/@oddbird/popover-polyfill@latest/dist/popover.min.js';
+          s.defer = true;
+          document.head.appendChild(s);
+        }
+
+        const header = document.getElementById('site-header');
+        const inner = document.getElementById('header-inner');
+        const siteMenu = document.getElementById('site-menu');
+        const navItem = document.getElementById('nav-menu-item');
+        const trigger = document.getElementById('menu-dropdown-trigger');
+        const submenu = document.getElementById('menu-dropdown');
+        if (!header || !inner || !siteMenu || !navItem || !trigger || !submenu) return;
+
+        let lastMeasuredWidth = 0;
+        let hoverOpened = false;
+
+        function positionFallbackSubmenu() {
+          if (typeof CSS === 'undefined' || !CSS.supports || CSS.supports('position-area', 'block-end')) {
+            return;
+          }
+          const tr = trigger.getBoundingClientRect();
+          const sr = submenu.getBoundingClientRect();
+          let top = tr.bottom + 8;
+          if (top + sr.height > window.innerHeight - 12) {
+            top = Math.max(12, tr.top - sr.height - 8);
+          }
+          const left = Math.max(12, Math.min(tr.left, window.innerWidth - sr.width - 12));
+          submenu.style.top = top + 'px';
+          submenu.style.left = left + 'px';
+        }
+
+        function updateNavLayout() {
+          const wasSiteMenuOpen =
+            !header.classList.contains('is-wide') && siteMenu.matches(':popover-open');
+
+          header.classList.add('is-measuring', 'is-wide');
+          const fitsInline = inner.scrollWidth <= inner.clientWidth + 1;
+          header.classList.toggle('is-wide', fitsInline);
+          lastMeasuredWidth = header.clientWidth;
+
+          if (fitsInline) {
+            siteMenu.removeAttribute('popover');
+            submenu.setAttribute('popover', 'auto');
+            submenu.hidden = false;
+            trigger.setAttribute('aria-expanded', submenu.matches(':popover-open') ? 'true' : 'false');
+          } else {
+            siteMenu.setAttribute('popover', 'auto');
+            submenu.removeAttribute('popover');
+            submenu.style.top = '';
+            submenu.style.left = '';
+            const expanded = trigger.getAttribute('aria-expanded') === 'true';
+            submenu.hidden = !expanded;
+            if (wasSiteMenuOpen && typeof siteMenu.showPopover === 'function') {
+              try {
+                siteMenu.showPopover();
+              } catch {
+                // ignore
+              }
+            }
+          }
+
+          requestAnimationFrame(() => header.classList.remove('is-measuring'));
+        }
+
+        trigger.addEventListener('click', (e) => {
+          if (header.classList.contains('is-wide')) {
+            if (hoverOpened) {
+              hoverOpened = false;
+              e.preventDefault();
+            }
+            return;
+          }
+          e.preventDefault();
+          const next = trigger.getAttribute('aria-expanded') !== 'true';
+          trigger.setAttribute('aria-expanded', next ? 'true' : 'false');
+          submenu.hidden = !next;
+        });
+
+        submenu.addEventListener('toggle', (ev) => {
+          if (!header.classList.contains('is-wide')) return;
+          const isOpen = ev.newState === 'open';
+          trigger.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+          if (!isOpen) hoverOpened = false;
+          if (isOpen) positionFallbackSubmenu();
+        });
+
+        navItem.addEventListener('pointerenter', (ev) => {
+          if (
+            !header.classList.contains('is-wide') ||
+            !window.matchMedia('(hover: hover)').matches ||
+            ev.pointerType === 'touch'
+          ) {
+            return;
+          }
+          if (!submenu.matches(':popover-open') && typeof submenu.showPopover === 'function') {
+            hoverOpened = true;
+            try {
+              submenu.showPopover({ source: trigger });
+            } catch {
+              try {
+                submenu.showPopover();
+              } catch {
+                // ignore
+              }
+            }
+          }
+        });
+
+        navItem.addEventListener('pointerleave', () => {
+          if (!header.classList.contains('is-wide') || !hoverOpened) return;
+          hoverOpened = false;
+          if (submenu.matches(':popover-open') && typeof submenu.hidePopover === 'function') {
+            try {
+              submenu.hidePopover();
+            } catch {
+              // ignore
+            }
+          }
+        });
+
+        navItem.addEventListener('focusout', (ev) => {
+          if (!header.classList.contains('is-wide')) return;
+          if (ev.relatedTarget && navItem.contains(ev.relatedTarget)) return;
+          hoverOpened = false;
+          if (submenu.matches(':popover-open') && typeof submenu.hidePopover === 'function') {
+            try {
+              submenu.hidePopover();
+            } catch {
+              // ignore
+            }
+          }
+        });
+
+        if (typeof ResizeObserver !== 'undefined') {
+          const ro = new ResizeObserver(() => {
+            if (header.classList.contains('is-wide') || header.clientWidth > lastMeasuredWidth) {
+              updateNavLayout();
+            }
+          });
+          ro.observe(header);
+        } else {
+          window.addEventListener('resize', updateNavLayout);
+        }
+
+        updateNavLayout();
+      })();
+    </script>
+  </body>
+</html>

@@ -1,0 +1,152 @@
+---
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import Breadcrumbs from '../../components/Breadcrumbs.astro';
+import MenuCard from '../../components/MenuCard.astro';
+import { CAFE, PLANNED_CATEGORIES } from '../../data/cafe';
+import { buildBreadcrumbSchema, buildCategorySectionSchema } from '../../lib/seo';
+import { resolvePlannedCategoryMeta, slugifyText } from '../../lib/slugs';
+import { loadStorefrontCatalog } from '../../lib/supabaseMenu';
+
+const rawSlug = (Astro.params.slug || '').trim().toLowerCase();
+const catalog = await loadStorefrontCatalog();
+
+// Try direct DB category match first, then alias resolution cleanly
+let matchedCategory =
+  catalog.categories.find((c) => c.slug === rawSlug) ??
+  catalog.categories.find((c) => {
+    const planned = resolvePlannedCategoryMeta(c.name);
+    return (
+      slugifyText(c.name) === rawSlug ||
+      (planned !== null &&
+        (planned.slug === rawSlug || planned.aliases.some((a) => slugifyText(a) === rawSlug)))
+    );
+  });
+
+const plannedMeta = resolvePlannedCategoryMeta(rawSlug);
+
+if (matchedCategory && matchedCategory.slug !== rawSlug) {
+  return Astro.redirect(`/menu/${matchedCategory.slug}`, 301);
+}
+
+// Completely unknown slug with neither DB category nor planned category -> 404
+if (!matchedCategory && !plannedMeta) {
+  Astro.response.status = 404;
+}
+
+const categoryItems = matchedCategory
+  ? catalog.items.filter((i) => i.categoryId === matchedCategory.id)
+  : [];
+
+const isEmptyOrUpcoming = !matchedCategory || categoryItems.length === 0;
+if (matchedCategory || plannedMeta) {
+  Astro.response.headers.set('Cache-Control', 'public, max-age=60, s-maxage=60, stale-while-revalidate=600');
+}
+
+const activeTitle =
+  matchedCategory?.seoTitle ??
+  plannedMeta?.seoTitle ??
+  'Menu Category Not Found | Fillings Cafe';
+
+const activeDescription =
+  matchedCategory?.seoDescription ??
+  plannedMeta?.seoDescription ??
+  'Browse live food and drink categories at Fillings Cafe in Cheran Ma Nagar, Coimbatore.';
+
+const headingText = matchedCategory
+  ? `${matchedCategory.name} in Cheran Ma Nagar, Coimbatore`
+  : plannedMeta
+    ? `${plannedMeta.title} in Cheran Ma Nagar, Coimbatore`
+    : 'Category Not Found';
+
+const crumbs = [
+  { name: 'Home', href: '/' },
+  { name: 'Menu', href: '/menu' },
+  {
+    name: matchedCategory?.name ?? plannedMeta?.title ?? 'Category',
+    href: matchedCategory ? `/menu/${matchedCategory.slug}` : `/menu/${rawSlug}`,
+  },
+];
+
+const siblingCategories =
+  catalog.categories.length > 0
+    ? catalog.categories.map((c) => ({ name: c.name, slug: c.slug }))
+    : PLANNED_CATEGORIES.map((c) => ({ name: c.title, slug: c.slug }));
+---
+
+<BaseLayout
+  title={activeTitle}
+  description={activeDescription}
+  canonicalPath={`/menu/${matchedCategory?.slug ?? plannedMeta?.slug ?? rawSlug}`}
+  noindex={isEmptyOrUpcoming}
+  ogImage={matchedCategory?.fallbackImage ?? plannedMeta?.fallbackImage ?? '/design/coffee-sandwich-combo.png'}
+  categories={catalog.categories}
+  schemas={
+    matchedCategory && categoryItems.length > 0
+      ? [buildBreadcrumbSchema(crumbs), buildCategorySectionSchema(matchedCategory, categoryItems)]
+      : [buildBreadcrumbSchema(crumbs)]
+  }
+>
+  <section class="section">
+    <div class="container">
+      <Breadcrumbs items={crumbs} />
+      <h1>{headingText}</h1>
+      <p class="lead">
+        {
+          matchedCategory?.shortDescription ??
+            plannedMeta?.shortDescription ??
+            'We could not find that menu category.'
+        }{' '}
+        Served daily <strong>{CAFE.hoursDisplay}</strong> near SITRA, Nehru Nagar &amp; Coimbatore
+        International Airport.
+      </p>
+
+      <div class="category-pills" aria-label="Menu Categories">
+        <a class="cat-pill" href="/menu">All Categories</a>
+        {
+          siblingCategories.map((c) => (
+            <a
+              class="cat-pill"
+              href={`/menu/${c.slug}`}
+              aria-current={c.slug === (matchedCategory?.slug ?? plannedMeta?.slug) ? 'page' : undefined}
+            >
+              {c.name}
+            </a>
+          ))
+        }
+      </div>
+
+      {
+        !matchedCategory && !plannedMeta ? (
+          <div class="card">
+            <h2>Menu category not found</h2>
+            <p>Explore our active menu categories above or return to the full cafe menu.</p>
+            <div class="cta-row">
+              <a class="btn btn-primary" href="/menu">Back to Full Menu</a>
+              <a class="btn btn-secondary" href="/">Go Home</a>
+            </div>
+          </div>
+        ) : categoryItems.length === 0 ? (
+          <div class="card">
+            <h2>{matchedCategory?.name ?? plannedMeta?.title} — Items Updating Live</h2>
+            <p>
+              This section is synced directly with our cafe menu database and has no published items
+              listed online at this moment. Call or WhatsApp{' '}
+              <a href={CAFE.phoneHref}>{CAFE.phoneDisplay}</a> to check today’s fresh batch, or
+              browse our other active categories.
+            </p>
+            <div class="cta-row">
+              <a class="btn btn-primary" href="/menu">View All Available Dishes</a>
+              <a class="btn btn-whatsapp" href={CAFE.whatsappHref} target="_blank" rel="noopener noreferrer">
+                Ask on WhatsApp
+              </a>
+            </div>
+          </div>
+        ) : (
+          <div class="grid-3">
+            {categoryItems.map((item) => <MenuCard item={item} />)}
+          </div>
+        )
+      }
+    </div>
+  </section>
+</BaseLayout>

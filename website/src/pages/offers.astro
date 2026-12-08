@@ -1,0 +1,132 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import Breadcrumbs from '../components/Breadcrumbs.astro';
+import MenuCard from '../components/MenuCard.astro';
+import { CAFE } from '../data/cafe';
+import { buildBreadcrumbSchema, formatRupeesFromPaise } from '../lib/seo';
+import { loadStorefrontCatalog } from '../lib/supabaseMenu';
+
+Astro.response.headers.set('Cache-Control', 'public, max-age=60, s-maxage=60, stale-while-revalidate=600');
+
+const catalog = await loadStorefrontCatalog();
+const comboItems = catalog.items.filter((i) => i.itemType === 'combo');
+
+const crumbs = [
+  { name: 'Home', href: '/' },
+  { name: 'Combos & Offers', href: '/offers' },
+];
+---
+
+<BaseLayout
+  title="Combos & Offers in Coimbatore | Fillings Cafe"
+  description="Check active combos, daily specials, and walk-in cafe deals at Fillings Cafe, Cheran Ma Nagar, Coimbatore near SITRA & Airport."
+  canonicalPath="/offers"
+  categories={catalog.categories}
+  schemas={[buildBreadcrumbSchema(crumbs)]}
+>
+  <section class="section">
+    <div class="container stack-md">
+      <div>
+        <Breadcrumbs items={crumbs} />
+        <h1>Combos &amp; Live Offers at Fillings Cafe</h1>
+        <p class="lead">
+          Fresh meal pairings, daily picks, and timed specials fetched live from our cafe database.
+          Available for dine-in, takeaway, and direct 3 km orders via{' '}
+          <a href={CAFE.phoneHref}>{CAFE.phoneDisplay}</a>.
+        </p>
+      </div>
+
+      {catalog.notice && <div class="notice-banner">{catalog.notice}</div>}
+
+      {
+        catalog.festival && (
+          <article class="card">
+            <span class="tag-pill">{catalog.festival.title}</span>
+            <h2>{catalog.festival.headline}</h2>
+            <p>{catalog.festival.subtitle}</p>
+            {catalog.festival.terms && <p class="menu-card-meta">{catalog.festival.terms}</p>}
+          </article>
+        )
+      }
+
+      {
+        catalog.dailyPicks.length > 0 && (
+          <div class="stack-sm">
+            <h2>Today’s Curated Pairings</h2>
+            <div class="grid-3">
+              {catalog.dailyPicks.map((pick) => (
+                <article class="card">
+                  <span class="tag-pill">{pick.terms}</span>
+                  <h3>{pick.name}</h3>
+                  {pick.description && <p class="menu-card-desc">{pick.description}</p>}
+                  <span class="price-tag">{formatRupeesFromPaise(pick.sellingPricePaise)}</span>
+                </article>
+              ))}
+            </div>
+          </div>
+        )
+      }
+
+      <div class="stack-sm">
+        <h2>Scheduled Offers &amp; Deals</h2>
+        {
+          catalog.offers.length === 0 ? (
+            <div class="card">
+              <p>
+                No scheduled offers are running at this exact hour—check back soon or message us on{' '}
+                <a href={CAFE.whatsappHref} target="_blank" rel="noopener noreferrer">WhatsApp</a>{' '}
+                for today’s counter specials.
+              </p>
+            </div>
+          ) : (
+            <div class="grid-3">
+              {catalog.offers.map((off) => (
+                <article class="card">
+                  <img
+                    class="card-photo"
+                    src={off.photoUrl}
+                    alt={`${off.headline} — Fillings Cafe Offer`}
+                    width="640"
+                    height="400"
+                    loading="lazy"
+                  />
+                  <span class="tag-pill">{off.isPinned ? 'Featured Offer' : 'Active Offer'}</span>
+                  <h3>{off.headline}</h3>
+                  {off.description && <p class="menu-card-desc">{off.description}</p>}
+                  {off.targetItemNames.length > 0 && (
+                    <p class="menu-card-meta">Includes: {off.targetItemNames.join(', ')}</p>
+                  )}
+                  {off.termsText && <p class="menu-card-meta">{off.termsText}</p>}
+                  <div class="menu-card-footer">
+                    <span class="price-tag">
+                      {off.regularPricePaise !== null &&
+                        off.dealPricePaise !== null &&
+                        off.regularPricePaise > off.dealPricePaise && (
+                          <span class="price-strike">{formatRupeesFromPaise(off.regularPricePaise)}</span>
+                        )}
+                      {off.dealPricePaise !== null ? formatRupeesFromPaise(off.dealPricePaise) : 'Counter Offer'}
+                    </span>
+                    <span class={off.isAvailable ? 'status-available' : 'tag-pill tag-soldout'}>
+                      {off.isAvailable ? 'Active now' : 'Currently unavailable'}
+                    </span>
+                  </div>
+                </article>
+              ))}
+            </div>
+          )
+        }
+      </div>
+
+      {
+        comboItems.length > 0 && (
+          <div class="stack-sm">
+            <h2>All-Day Value Combos</h2>
+            <div class="grid-3">
+              {comboItems.map((item) => <MenuCard item={item} />)}
+            </div>
+          </div>
+        )
+      }
+    </div>
+  </section>
+</BaseLayout>

@@ -1,0 +1,310 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import Breadcrumbs from '../components/Breadcrumbs.astro';
+import { CAFE } from '../data/cafe';
+import { buildBreadcrumbSchema } from '../lib/seo';
+import { loadStorefrontCatalog } from '../lib/supabaseMenu';
+
+Astro.response.headers.set('Cache-Control', 'public, max-age=60, s-maxage=60, stale-while-revalidate=600');
+
+const catalog = await loadStorefrontCatalog();
+
+const crumbs = [
+  { name: 'Home', href: '/' },
+  { name: 'Catering & Events', href: '/catering' },
+];
+---
+
+<BaseLayout
+  title="Catering & Group Events Near SITRA, Coimbatore | Fillings Cafe"
+  description="Book Fillings Cafe for birthday platters, college meetups near SITRA & Nehru Nagar, and office snack boxes in Coimbatore. Submit your enquiry online or via WhatsApp 08220088119."
+  canonicalPath="/catering"
+  categories={catalog.categories}
+  schemas={[buildBreadcrumbSchema(crumbs)]}
+>
+  <section class="section">
+    <div class="container stack-md">
+      <div>
+        <Breadcrumbs items={crumbs} />
+        <h1>Catering, Party Platters &amp; Group Events</h1>
+        <p class="lead">
+          Hosting a college event near <strong>SITRA</strong>, team lunch around{' '}
+          <strong>Nehru Nagar / Airport</strong>, or a private celebration in Coimbatore? Send us
+          your group details below for custom Veg &amp; Non-Veg platter pricing.
+        </p>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <h2 id="catering-form-title">Request a Custom Catering Quote</h2>
+          <form
+            id="catering-form"
+            class="form-stack"
+            action="/api/catering"
+            method="POST"
+            aria-labelledby="catering-form-title"
+            novalidate
+          >
+            <!-- Honeypot field hidden from keyboard and screen reader users -->
+            <div class="visually-hidden" aria-hidden="true">
+              <label for="company-website">Leave this blank</label>
+              <input
+                type="text"
+                id="company-website"
+                name="companyWebsite"
+                tabindex="-1"
+                autocomplete="off"
+              />
+            </div>
+
+            <div class="field">
+              <label for="catering-name">Full name <span aria-hidden="true">*</span></label>
+              <input
+                id="catering-name"
+                name="contactName"
+                type="text"
+                autocomplete="name"
+                required
+                minlength="2"
+                maxlength="80"
+                aria-describedby="err-name"
+                enterkeyhint="next"
+              />
+              <span id="err-name" class="field-error"></span>
+            </div>
+
+            <div class="field">
+              <label for="catering-phone">Phone / WhatsApp number <span aria-hidden="true">*</span></label>
+              <span id="hint-phone" class="field-hint">10-digit Indian mobile number (e.g., 9876543210)</span>
+              <input
+                id="catering-phone"
+                name="phone"
+                type="tel"
+                inputmode="tel"
+                autocomplete="tel"
+                required
+                minlength="10"
+                maxlength="20"
+                aria-describedby="hint-phone err-phone"
+                enterkeyhint="next"
+              />
+              <span id="err-phone" class="field-error"></span>
+            </div>
+
+            <div class="grid-2">
+              <div class="field">
+                <label for="catering-date">Event date</label>
+                <input id="catering-date" name="eventDate" type="date" />
+              </div>
+
+              <div class="field">
+                <label for="catering-guests">Estimated guest count</label>
+                <input
+                  id="catering-guests"
+                  name="guestCount"
+                  type="text"
+                  inputmode="numeric"
+                  pattern="[0-9]*"
+                  placeholder="e.g., 25"
+                />
+              </div>
+            </div>
+
+            <div class="grid-2">
+              <div class="field">
+                <label for="catering-type">Occasion / Event type</label>
+                <select id="catering-type" name="eventType">
+                  <option value="College / Campus Meetup">College / Campus Meetup (SITRA)</option>
+                  <option value="Office Team Lunch / Snacks">Office Team Lunch / Snacks</option>
+                  <option value="Birthday / Private Gathering">Birthday / Private Gathering</option>
+                  <option value="Travel / Group Takeaway">Travel / Group Takeaway</option>
+                  <option value="Other Event">Other Event</option>
+                </select>
+              </div>
+
+              <div class="field">
+                <label for="catering-diet">Menu preference</label>
+                <select id="catering-diet" name="dietaryPreference">
+                  <option value="Veg & Non-Veg Mix">Both Veg &amp; Non-Veg</option>
+                  <option value="Pure Veg Only">Pure Veg Only</option>
+                  <option value="Mostly Non-Veg Grills & Snacks">Mostly Non-Veg</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="field">
+              <label for="catering-area">Venue / Area in Coimbatore</label>
+              <input
+                id="catering-area"
+                name="locationArea"
+                type="text"
+                placeholder="e.g., Cheran Ma Nagar / SITRA / Nehru Nagar / In-Cafe Gathering"
+                maxlength="80"
+              />
+            </div>
+
+            <div class="field">
+              <label for="catering-notes">Menu ideas or questions</label>
+              <textarea
+                id="catering-notes"
+                name="notes"
+                maxlength="600"
+                placeholder="Burgers, BBQ grills, wraps, pasta, shakes, fresh juices, preferred pickup or 3 km drop time..."
+              ></textarea>
+            </div>
+
+            <button id="catering-submit" type="submit" class="btn btn-primary">
+              Send Catering Enquiry
+            </button>
+
+            <div id="catering-status" role="status" aria-live="polite"></div>
+          </form>
+        </div>
+
+        <aside class="stack-md">
+          <div class="card">
+            <h2>What We Can Prepare</h2>
+            <ul class="stack-sm">
+              <li>Bulk Burger, Wrap &amp; Grilled Sandwich snack boxes</li>
+              <li>Smoky BBQ &amp; Grills and Fried Chicken sharing platters</li>
+              <li>Pasta, Maggie &amp; Brownie trays for birthdays and farewells</li>
+              <li>Chilled Mojitos, Shakes &amp; Fresh Juices for daytime events</li>
+            </ul>
+          </div>
+
+          <div class="card">
+            <h2>Need an Answer Today?</h2>
+            <p>
+              Prefer discussing your guest count directly over phone or WhatsApp? Message us anytime
+              between <strong>{CAFE.hoursDisplay}</strong>.
+            </p>
+            <div class="cta-row">
+              <a
+                class="btn btn-whatsapp"
+                href={`https://wa.me/${CAFE.whatsappDigits}?text=${encodeURIComponent(
+                  'Hi Fillings Cafe! I would like to enquire about group catering / party platters in Coimbatore.',
+                )}`}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                WhatsApp {CAFE.phoneDisplay}
+              </a>
+              <a class="btn btn-secondary" href={CAFE.phoneHref}>Call Cafe</a>
+            </div>
+          </div>
+        </aside>
+      </div>
+    </div>
+  </section>
+
+  <script is:inline>
+    (() => {
+      const form = document.getElementById('catering-form');
+      const nameInput = document.getElementById('catering-name');
+      const phoneInput = document.getElementById('catering-phone');
+      const errName = document.getElementById('err-name');
+      const errPhone = document.getElementById('err-phone');
+      const submitBtn = document.getElementById('catering-submit');
+      const statusBox = document.getElementById('catering-status');
+      if (!form || !nameInput || !phoneInput || !submitBtn || !statusBox) return;
+
+      let nameTouched = false;
+      let phoneTouched = false;
+
+      function validateName() {
+        const val = nameInput.value.trim();
+        const ok = val.length >= 2;
+        nameInput.setAttribute('aria-invalid', ok ? 'false' : 'true');
+        if (errName) errName.textContent = ok ? '' : 'Please enter your name (at least 2 characters).';
+        return ok;
+      }
+
+      function validatePhone() {
+        const digits = phoneInput.value.replace(/\D/g, '');
+        const ok = digits.length >= 10;
+        phoneInput.setAttribute('aria-invalid', ok ? 'false' : 'true');
+        if (errPhone) errPhone.textContent = ok ? '' : 'Please enter a valid 10-digit phone or WhatsApp number.';
+        return ok;
+      }
+
+      nameInput.addEventListener('blur', () => {
+        nameTouched = true;
+        validateName();
+      });
+      nameInput.addEventListener('input', () => {
+        if (nameTouched) validateName();
+      });
+
+      phoneInput.addEventListener('blur', () => {
+        phoneTouched = true;
+        validatePhone();
+      });
+      phoneInput.addEventListener('input', () => {
+        if (phoneTouched) validatePhone();
+      });
+
+      form.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        nameTouched = true;
+        phoneTouched = true;
+        const okName = validateName();
+        const okPhone = validatePhone();
+        if (!okName) {
+          nameInput.focus();
+          return;
+        }
+        if (!okPhone) {
+          phoneInput.focus();
+          return;
+        }
+
+        submitBtn.disabled = true;
+        submitBtn.textContent = 'Sending enquiry...';
+        statusBox.className = '';
+        statusBox.textContent = '';
+
+        try {
+          const data = Object.fromEntries(new FormData(form).entries());
+          const res = await fetch('/api/catering', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(data),
+          });
+          const result = await res.json();
+
+          if (!res.ok || !result.ok) {
+            statusBox.className = 'form-status is-error';
+            statusBox.textContent =
+              result.error || 'Could not send enquiry right now. Please reach us at 08220088119.';
+            return;
+          }
+
+          statusBox.className = 'form-status';
+          statusBox.innerHTML = '';
+          const msg = document.createElement('p');
+          msg.textContent = result.savedToDb
+            ? 'Enquiry saved! Tap below to send the pre-filled summary straight to our WhatsApp counter for the fastest quote.'
+            : 'Ready to send! Tap below to send your pre-filled catering summary directly to Fillings Cafe on WhatsApp.';
+          statusBox.appendChild(msg);
+
+          if (result.whatsappUrl) {
+            const waLink = document.createElement('a');
+            waLink.href = result.whatsappUrl;
+            waLink.target = '_blank';
+            waLink.rel = 'noopener noreferrer';
+            waLink.className = 'btn btn-whatsapp';
+            waLink.textContent = 'Open Pre-Filled WhatsApp Message';
+            statusBox.appendChild(waLink);
+          }
+          form.reset();
+        } catch {
+          statusBox.className = 'form-status is-error';
+          statusBox.textContent = 'Network issue—please call or WhatsApp 08220088119 directly.';
+        } finally {
+          submitBtn.disabled = false;
+          submitBtn.textContent = 'Send Catering Enquiry';
+        }
+      });
+    })();
+  </script>
+</BaseLayout>
