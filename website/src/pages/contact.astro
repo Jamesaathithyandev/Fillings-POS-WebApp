@@ -22,17 +22,21 @@ const crumbs = [
   categories={catalog.categories}
   schemas={[buildBreadcrumbSchema(crumbs)]}
 >
+  <section class="page-banner">
+    <div class="container">
+      <Breadcrumbs items={crumbs} />
+      <span class="sticker-ribbon">Cheran Ma Nagar · Coimbatore 641 035</span>
+      <h1>Visit Fillings Cafe — Coimbatore</h1>
+      <p class="lead">
+        Conveniently situated near <strong>SITRA</strong>, <strong>Nehru Nagar</strong>, and{' '}
+        <strong>Coimbatore International Airport</strong>. Open every day{' '}
+        <strong>{CAFE.hoursDisplay}</strong>.
+      </p>
+    </div>
+  </section>
+
   <section class="section">
     <div class="container stack-md">
-      <div>
-        <Breadcrumbs items={crumbs} />
-        <h1>Visit Fillings Cafe — Cheran Ma Nagar, Coimbatore</h1>
-        <p class="lead">
-          Conveniently situated near <strong>SITRA</strong>, <strong>Nehru Nagar</strong>, and{' '}
-          <strong>Coimbatore International Airport</strong>. Open every day{' '}
-          <strong>{CAFE.hoursDisplay}</strong>.
-        </p>
-      </div>
 
       <div class="grid-2">
         <article class="card">

@@ -33,14 +33,20 @@ const crumbs = [
     buildFullMenuSchema(catalog.categories, catalog.items),
   ]}
 >
-  <section class="section">
+  <section class="page-banner">
     <div class="container">
       <Breadcrumbs items={crumbs} />
-      <h1>Fillings Cafe Menu — Cheran Ma Nagar, Coimbatore</h1>
+      <span class="sticker-ribbon">Live Database Menu · 9 AM – 11 PM Daily</span>
+      <h1>Fillings Cafe Menu — Coimbatore</h1>
       <p class="lead">
-        Synced directly with our live cafe database. Veg &amp; Non-Veg options freshly made from{' '}
-        <strong>9:00 AM to 11:00 PM daily</strong> near SITRA, Nehru Nagar &amp; Coimbatore Airport.
+        Synced directly with our live cafe database. Veg &amp; Non-Veg options freshly made near
+        SITRA, Nehru Nagar &amp; Coimbatore Airport.
       </p>
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="container">
 
       {catalog.notice && <div class="notice-banner">{catalog.notice}</div>}
 

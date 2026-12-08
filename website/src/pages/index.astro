@@ -9,7 +9,6 @@ Astro.response.headers.set('Cache-Control', 'public, max-age=60, s-maxage=60, st
 
 const catalog = await loadStorefrontCatalog();
 
-// Showcase featured/popular/special items from live DB cleanly
 const signatureItems = catalog.items
   .filter((i) => i.isAvailable && (i.isSpecial || i.isRecommended || i.isNew))
   .slice(0, 6);
@@ -35,64 +34,115 @@ const homeCategories =
         count: 0,
       }));
 
+const featuredTileIndex = Math.min(2, Math.max(0, Math.floor(homeCategories.length / 2) - 1));
 const homeFaqs = CAFE_FAQS.slice(0, 5);
 ---
 
 <BaseLayout
-  title="Fillings Cafe · Cheran Ma Nagar, Coimbatore | Food, Coffee & Shakes"
+  title="Fillings Cafe · Cheran Ma Nagar, Coimbatore | BBQ, Burgers, Pasta & Shakes"
   description="Fillings Cafe in Cheran Ma Nagar, Coimbatore near SITRA, Nehru Nagar & Coimbatore International Airport. Open 9 AM–11 PM daily for Veg & Non-Veg BBQ grills, burgers, wraps, pasta, shakes & fresh juices."
   canonicalPath="/"
   ogImage="/design/coffee-sandwich-combo.png"
   categories={catalog.categories}
   schemas={[buildFaqSchema(homeFaqs)]}
 >
-  <section class="hero">
+  <!-- Bold Crimson Splash Hero + Mascot Wallpaper + Floating Dish & Mascot Stage -->
+  <section class="hero-splash">
     <div class="container hero-grid">
       <div>
-        <span class="eyebrow">Cheran Ma Nagar · Near SITRA, Nehru Nagar &amp; Airport</span>
-        <h1>Freshly Grilled Food, Burgers, Shakes &amp; Coffee in Coimbatore</h1>
+        <span class="sticker-ribbon">Cheran Ma Nagar · Near SITRA, Nehru Nagar &amp; Airport</span>
+        <h1>Taste The Fillings Vibe</h1>
         <p class="lead">
-          Welcome to <strong>{CAFE.name}</strong>—your everyday hangout spot in{' '}
-          <strong>Cheran Ma Nagar</strong> just minutes from <strong>SITRA</strong>,{' '}
-          <strong>Nehru Nagar</strong>, and <strong>Coimbatore International Airport</strong>. Open
-          daily <strong>{CAFE.hoursDisplay}</strong> for <strong>Veg &amp; Non-Veg</strong> dine-in,
-          quick takeaway, and local delivery within {CAFE.deliveryRadiusKm} km.
+          Smoky <strong>BBQ &amp; Grills</strong>, juicy <strong>Burgers</strong>, loaded{' '}
+          <strong>Wraps &amp; Pasta</strong>, and thick <strong>Shakes</strong>—cooked fresh for
+          both <strong>Veg &amp; Non-Veg</strong> cravings till <strong>11 PM daily</strong> in
+          Coimbatore.
         </p>
 
         <div class="cta-row">
-          <a class="btn btn-primary" href="/menu">Explore Live Menu</a>
-          <a class="btn btn-whatsapp" href={CAFE.whatsappHref} target="_blank" rel="noopener noreferrer">
+          <a class="btn btn-cream" href="/menu">Explore Live Menu</a>
+          <a
+            class="btn btn-whatsapp"
+            href={CAFE.whatsappHref}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
             WhatsApp Order (3 km)
           </a>
-          <a class="btn btn-secondary" href={CAFE.links.googleMaps} target="_blank" rel="noopener noreferrer">
+          <a
+            class="btn btn-outline-light"
+            href={CAFE.links.googleMaps}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
             Directions
           </a>
         </div>
       </div>
 
-      <aside class="hero-frame" aria-label="Fillings Cafe Highlights">
-        <img
-          class="hero-photo"
-          src="/design/coffee-sandwich-combo.png"
-          alt="Fillings Cafe freshly prepared sandwiches and chilled coffee combo in Cheran Ma Nagar, Coimbatore"
-          width="800"
-          height="600"
-          fetchpriority="high"
-          loading="eager"
-        />
-        <div class="hero-badge-card">
+      <div class="hero-stage">
+        <div class="hero-dish-card">
           <img
-            src="/design/qr/04-Mascot.svg"
-            alt=""
-            width="52"
-            height="52"
+            class="hero-photo"
+            src="/design/coffee-sandwich-combo.png"
+            alt="Fillings Cafe signature sandwiches, burger vibe, and chilled coffee in Cheran Ma Nagar, Coimbatore"
+            width="800"
+            height="600"
+            fetchpriority="high"
+            loading="eager"
           />
-          <div>
-            <strong>Open {CAFE.hoursDisplay}</strong>
-            <p>Indoor &amp; outdoor seating · Free Wi-Fi &amp; sockets · Limited parking · Zomato &amp; 3 km direct delivery.</p>
-          </div>
+          <img
+            class="hero-seal-stamp"
+            src="/design/mascot-sticker.svg"
+            alt=""
+            width="120"
+            height="120"
+          />
+          <img
+            class="hero-mascot-companion"
+            src="/design/mascot-hero.svg"
+            alt="Fillings Cafe friendly coffee-cat mascot holding a burger"
+            width="180"
+            height="200"
+          />
         </div>
-      </aside>
+      </div>
+    </div>
+
+    <svg
+      class="hero-wave"
+      viewBox="0 0 1440 80"
+      preserveAspectRatio="none"
+      aria-hidden="true"
+    >
+      <path
+        fill="currentColor"
+        d="M0,36 C240,86 480,-10 720,38 C960,86 1200,4 1440,42 L1440,80 L0,80 Z"
+      />
+    </svg>
+  </section>
+
+  <!-- Cafe Proof Stat Strip (Pretzels & Taste The Difference Inspired) -->
+  <section class="section-tight" aria-label="Cafe Highlights">
+    <div class="container">
+      <div class="stat-strip">
+        <div class="stat-cell">
+          <span class="stat-number">9AM–11PM</span>
+          <span class="stat-label">Open Every Day</span>
+        </div>
+        <div class="stat-cell">
+          <span class="stat-number">VEG + NON-VEG</span>
+          <span class="stat-label">Dual Cafe Kitchen</span>
+        </div>
+        <div class="stat-cell">
+          <span class="stat-number">WI-FI + PLUGS</span>
+          <span class="stat-label">Indoor &amp; Outdoor Seating</span>
+        </div>
+        <div class="stat-cell">
+          <span class="stat-number">3 KM DIRECT</span>
+          <span class="stat-label">Takeaway, WhatsApp &amp; Zomato</span>
+        </div>
+      </div>
     </div>
   </section>
 
@@ -109,43 +159,28 @@ const homeFaqs = CAFE_FAQS.slice(0, 5);
     )
   }
 
-  <section class="section section-tinted">
-    <div class="container">
-      <h2>Built for Hangouts, Work Sessions &amp; Quick Stops</h2>
-      <p>
-        Whether you are catching up near SITRA, stopping by from Nehru Nagar, or waiting before a
-        flight from Coimbatore International Airport, we keep our doors open till 11 PM every night.
-      </p>
-      <div class="grid-3">
-        {
-          CAFE.amenities.map((a) => (
-            <article class="card">
-              <h3>{a.label}</h3>
-              <p class="menu-card-meta">{a.detail}</p>
-            </article>
-          ))
-        }
-      </div>
-    </div>
-  </section>
-
+  <!-- Category Card Strip with High-Contrast Crimson Highlight Card (Taste The Difference Style) -->
   <section class="section">
     <div class="container">
       <div class="menu-card-footer">
         <div>
-          <h2>Browse Our Menu by Category</h2>
+          <span class="eyebrow">Fresh From Our Live Database</span>
+          <h2>Pick Your Craving</h2>
           <p>
-            Live categories and dishes fetched directly from our cafe database so availability and
-            pricing match in-store.
+            Every category links straight to live dishes and pricing synced continuously with our
+            Coimbatore kitchen.
           </p>
         </div>
-        <a class="btn btn-secondary" href="/menu">View Full Menu &rarr;</a>
+        <a class="btn btn-primary" href="/menu">Full Live Menu &rarr;</a>
       </div>
 
       <div class="grid-4">
         {
-          homeCategories.map((cat) => (
-            <a class="card card-link" href={`/menu/${cat.slug}`}>
+          homeCategories.map((cat, idx) => (
+            <a
+              class={`category-tile ${idx === featuredTileIndex ? 'is-featured' : ''}`}
+              href={`/menu/${cat.slug}`}
+            >
               <img
                 class="card-photo"
                 src={cat.image}
@@ -154,10 +189,12 @@ const homeFaqs = CAFE_FAQS.slice(0, 5);
                 height="300"
                 loading="lazy"
               />
-              <h3 class="menu-card-title">{cat.title}</h3>
+              <h3>{cat.title}</h3>
               <p class="menu-card-meta">{cat.description}</p>
               {cat.count > 0 && (
-                <span class="tag-pill">{cat.count} item{cat.count === 1 ? '' : 's'} live</span>
+                <span class="tag-pill">
+                  {cat.count} item{cat.count === 1 ? '' : 's'} live
+                </span>
               )}
             </a>
           ))
@@ -166,70 +203,156 @@ const homeFaqs = CAFE_FAQS.slice(0, 5);
     </div>
   </section>
 
-  {
-    featuredItems.length > 0 && (
-      <section class="section section-tinted">
-        <div class="container">
-          <div class="menu-card-footer">
-            <div>
-              <h2>Popular Picks &amp; Fresh Highlights</h2>
-              <p>
-                Pulled directly from our live cafe menu—including highlighted specials and crowd favorites.
-              </p>
-            </div>
-            <a class="btn btn-primary" href="/order">Order Now</a>
-          </div>
+  <!-- Bundry-Inspired Mascot Character Split Showcase -->
+  <section class="section-tight">
+    <div class="container">
+      <div class="mascot-split">
+        <div class="mascot-panel-red">
+          <img
+            class="mascot-showcase-svg"
+            src="/design/mascot-hero.svg"
+            alt="Fillings Cafe coffee-cat mascot character"
+            width="280"
+            height="310"
+            loading="lazy"
+          />
+          <p class="mascot-tilted-headline">FRESHLY FILLED · 9 AM TO 11 PM</p>
+        </div>
 
-          {catalog.notice && <p class="notice-banner">{catalog.notice}</p>}
-
-          <div class="grid-3">
-            {featuredItems.map((item) => <MenuCard item={item} showCategoryLink={true} />)}
+        <div class="mascot-panel-cream">
+          <span class="eyebrow">The Fillings Spirit</span>
+          <h2>Crafted for Cravings, Built for Long Chill Sessions</h2>
+          <p>
+            Just minutes from <strong>SITRA</strong>, <strong>Nehru Nagar</strong>, and{' '}
+            <strong>Coimbatore International Airport</strong>, Fillings Cafe brings big comfort food
+            together with laid-back cafe energy.
+          </p>
+          <p>
+            Grab indoor AC seats with free <strong>Wi-Fi &amp; power sockets</strong> for work or
+            airport wait times, unwind in our <strong>outdoor seating</strong>, park right out front
+            (limited parking available), or order takeaway and <strong>3 km direct delivery</strong>.
+          </p>
+          <div class="cta-row">
+            <a class="btn btn-primary" href="/about">Read Our Story</a>
+            <a class="btn btn-secondary" href="/contact">Directions &amp; Parking</a>
           </div>
         </div>
-      </section>
-    )
-  }
+      </div>
+    </div>
+  </section>
 
-  {
-    catalog.offers.length > 0 && (
-      <section class="section">
-        <div class="container">
-          <div class="menu-card-footer">
-            <div>
-              <h2>Current Combos &amp; Offers</h2>
-              <p>Fresh deals available right now for dine-in and direct takeaway.</p>
-            </div>
-            <a class="btn btn-secondary" href="/offers">All Offers &rarr;</a>
+  <!-- Bold Crimson Section: Most Popular Dishes Ledger + Live Cards (Image 3 + Supabase Sync) -->
+  <section class="section band-crimson mascot-bg">
+    <div class="container stack-md">
+      <div class="ledger-panel">
+        <div class="menu-card-footer">
+          <div>
+            <span class="eyebrow">Live Kitchen Picks</span>
+            <h2>Our Most Popular Dishes</h2>
+            <p>
+              Synced directly from our cafe menu database—whenever we update availability or pricing
+              in-store, this list stays current.
+            </p>
           </div>
+          <a class="btn btn-primary" href="/order">Order Now</a>
+        </div>
 
-          <div class="grid-3">
-            {catalog.offers.slice(0, 3).map((off) => (
-              <article class="card">
-                <span class="tag-pill">Live Offer</span>
-                <h3>{off.headline}</h3>
-                {off.description && <p class="menu-card-desc">{off.description}</p>}
-                <div class="menu-card-footer">
-                  <span class="price-tag">
-                    {off.regularPricePaise !== null && off.dealPricePaise !== null && off.regularPricePaise > off.dealPricePaise && (
-                      <span class="price-strike">{formatRupeesFromPaise(off.regularPricePaise)}</span>
-                    )}
-                    {off.dealPricePaise !== null ? formatRupeesFromPaise(off.dealPricePaise) : 'Special Deal'}
-                  </span>
-                  <a href="/offers">View details &rarr;</a>
+        {catalog.notice && <p class="notice-banner">{catalog.notice}</p>}
+
+        {
+          featuredItems.length > 0 ? (
+            <div class="ledger-grid">
+              {featuredItems.map((item) => (
+                <div class="ledger-row">
+                  <div>
+                    <strong>{item.name}</strong>
+                    <div class="menu-card-meta">
+                      {item.categoryName} ·{' '}
+                      {item.dietary === 'non_veg' ? 'Non-Veg' : item.dietary === 'egg' ? 'Egg' : 'Veg'}
+                      {!item.isAvailable ? ' · Sold out' : ''}
+                    </div>
+                  </div>
+                  <span class="price-tag">{formatRupeesFromPaise(item.pricePaise)}</span>
                 </div>
-              </article>
+              ))}
+            </div>
+          ) : (
+            <p>
+              Add items in Supabase or connect database secrets to see live dish pricing here. Call{' '}
+              <a href={CAFE.phoneHref}>{CAFE.phoneDisplay}</a> for today’s specials.
+            </p>
+          )
+        }
+
+        <div class="cta-row">
+          <a class="btn btn-primary" href="/menu">Explore Full Menu</a>
+          <a class="btn btn-secondary" href="/offers">Check Combos &amp; Offers</a>
+        </div>
+      </div>
+
+      {
+        featuredItems.length > 0 && (
+          <div class="grid-3">
+            {featuredItems.slice(0, 3).map((item) => (
+              <MenuCard item={item} showCategoryLink={true} />
             ))}
           </div>
-        </div>
-      </section>
-    )
-  }
+        )
+      }
+    </div>
+  </section>
 
+  <!-- Bake Today Inspired 3-Step Visual Ordering Guide with Overlapping Seal Stamps -->
+  <section class="section">
+    <div class="container stack-md">
+      <div>
+        <span class="eyebrow">Simple &amp; Fresh</span>
+        <h2>3 Easy Ways to Enjoy Fillings</h2>
+      </div>
+
+      <div class="grid-3">
+        <article class="card step-card">
+          <img class="step-badge-corner" src="/design/mascot-sticker.svg" alt="" width="56" height="56" loading="lazy" />
+          <img class="card-photo" src="/design/paneer-tikka-sandwich.webp" alt="Browse Fillings Cafe menu items online" width="480" height="300" loading="lazy" />
+          <span class="step-pill">Step 1 · Pick Live</span>
+          <h3>Browse Real-Time Menu</h3>
+          <p class="menu-card-meta">
+            Check Veg &amp; Non-Veg options, live combos, and availability across all 8 menu
+            sections before heading over.
+          </p>
+        </article>
+
+        <article class="card step-card">
+          <img class="step-badge-corner" src="/design/mascot-sticker.svg" alt="" width="56" height="56" loading="lazy" />
+          <img class="card-photo" src="/design/iced-vietnamese-coffee.webp" alt="Order takeaway, Zomato or 3 km WhatsApp delivery" width="480" height="300" loading="lazy" />
+          <span class="step-pill">Step 2 · Order Easy</span>
+          <h3>Dine-In, WhatsApp 3 km, or Zomato</h3>
+          <p class="menu-card-meta">
+            Walk in around Cheran Ma Nagar / SITRA, book counter takeaway, message{' '}
+            {CAFE.phoneRaw} for 3 km delivery, or tap Zomato.
+          </p>
+        </article>
+
+        <article class="card step-card">
+          <img class="step-badge-corner" src="/design/mascot-sticker.svg" alt="" width="56" height="56" loading="lazy" />
+          <img class="card-photo" src="/design/chocolate-brownie.webp" alt="Freshly grilled food and shakes served till 11 PM" width="480" height="300" loading="lazy" />
+          <span class="step-pill">Step 3 · Hang Out</span>
+          <h3>Work, Chill &amp; Feast Till 11 PM</h3>
+          <p class="menu-card-meta">
+            Plug in with free Wi-Fi and power sockets indoors or relax at our outdoor seating till
+            11:00 PM every night.
+          </p>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <!-- Quick Answers Accordion -->
   <section class="section section-tinted">
     <div class="container stack-md">
       <div>
         <h2 id="home-faq-title">Quick Answers About Visiting Fillings Cafe</h2>
-        <p>Everything you need to know about location, timings, parking, and ordering in Coimbatore.</p>
+        <p>Everything visitors ask before visiting or ordering in Cheran Ma Nagar, Coimbatore.</p>
       </div>
       <div class="faq-list" aria-labelledby="home-faq-title">
         {

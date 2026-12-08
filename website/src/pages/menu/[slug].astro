@@ -86,9 +86,10 @@ const siblingCategories =
       : [buildBreadcrumbSchema(crumbs)]
   }
 >
-  <section class="section">
+  <section class="page-banner">
     <div class="container">
       <Breadcrumbs items={crumbs} />
+      <span class="sticker-ribbon">Fillings Live Menu Category</span>
       <h1>{headingText}</h1>
       <p class="lead">
         {
@@ -99,6 +100,11 @@ const siblingCategories =
         Served daily <strong>{CAFE.hoursDisplay}</strong> near SITRA, Nehru Nagar &amp; Coimbatore
         International Airport.
       </p>
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="container">
 
       <div class="category-pills" aria-label="Menu Categories">
         <a class="cat-pill" href="/menu">All Categories</a>
