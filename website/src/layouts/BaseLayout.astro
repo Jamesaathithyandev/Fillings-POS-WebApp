@@ -111,11 +111,18 @@ const onMenuSection = currentPath === '/menu' || currentPath.startsWith('/menu/'
       <div class="container header-inner" id="header-inner">
         <a class="site-brand" href="/" aria-label="Fillings Cafe Home">
           <img
-            class="brand-wordmark-cream"
+            class="brand-mascot"
+            src="/design/qr/04-Mascot.svg"
+            alt=""
+            width="42"
+            height="42"
+          />
+          <img
+            class="brand-wordmark"
             src="/design/qr/01-Wordmark.svg"
             alt="Fillings Cafe"
-            width="138"
-            height="38"
+            width="152"
+            height="80"
           />
         </a>
 
@@ -210,9 +217,9 @@ const onMenuSection = currentPath === '/menu' || currentPath.startsWith('/menu/'
         <div class="grid-4">
           <div class="stack-sm">
             <img
-              src="/design/mascot-hero.svg"
-              alt="Fillings Cafe Mascot"
-              width="76"
+              src="/design/qr/07-Seal.svg"
+              alt="Fillings Cafe Official Seal"
+              width="84"
               height="84"
               loading="lazy"
             />
@@ -291,8 +298,15 @@ const onMenuSection = currentPath === '/menu' || currentPath.startsWith('/menu/'
           <span>Live menu fetched directly from cafe catalog · <a href={SITE_URL}>{SITE_URL}</a></span>
         </div>
       </div>
-      <div class="container">
-        <span class="footer-mega-wordmark" aria-hidden="true">FILLINGS</span>
+      <div class="container footer-mega-wordmark-wrap" aria-hidden="true">
+        <img
+          class="footer-mega-wordmark-img"
+          src="/design/qr/01-Wordmark.svg"
+          alt=""
+          width="580"
+          height="304"
+          loading="lazy"
+        />
       </div>
     </footer>
 

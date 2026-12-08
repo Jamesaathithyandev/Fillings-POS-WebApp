@@ -293,16 +293,25 @@
   .site-brand {
     display: inline-flex;
     align-items: center;
-    gap: 0.55rem;
+    gap: 0.45rem;
     text-decoration: none;
     color: #fff7ec;
     min-block-size: 44px;
+    padding-block: 0.15rem;
   }
 
-  .brand-wordmark-cream {
-    block-size: 2.3rem;
+  .brand-mascot {
+    block-size: 2.55rem;
     inline-size: auto;
-    filter: brightness(0) invert(0.96) sepia(0.14) saturate(0.5);
+    flex-shrink: 0;
+    filter: drop-shadow(0 2px 4px rgba(56, 4, 11, 0.35));
+  }
+
+  .brand-wordmark {
+    block-size: 3.15rem;
+    inline-size: auto;
+    flex-shrink: 0;
+    filter: drop-shadow(0 2px 5px rgba(56, 4, 11, 0.38));
   }
 
   .menu-button {
@@ -1300,18 +1309,16 @@
     font-size: 0.88rem;
   }
 
-  .footer-mega-wordmark {
-    display: block;
-    font-family: var(--font-display);
-    font-size: clamp(3.3rem, 15.5vw, 12.2rem);
-    line-height: 0.86;
-    letter-spacing: 0.02em;
-    color: #fff7ec;
-    text-align: center;
-    text-transform: uppercase;
-    user-select: none;
-    padding-block-start: 0.5rem;
-    margin-block-end: -0.08em;
+  .footer-mega-wordmark-wrap {
+    display: flex;
+    justify-content: center;
+    padding-block: 0.65rem 1.35rem;
+  }
+
+  .footer-mega-wordmark-img {
+    inline-size: min(100%, 42rem);
+    block-size: auto;
+    filter: drop-shadow(0 6px 18px rgba(40, 2, 7, 0.42));
   }
 
   .menu-card-top {
