@@ -23,14 +23,23 @@ const crumbs = [
   schemas={[buildBreadcrumbSchema(crumbs), buildFaqSchema(CAFE_FAQS)]}
 >
   <section class="page-banner">
-    <div class="container">
-      <Breadcrumbs items={crumbs} />
-      <span class="sticker-ribbon">Got Questions? Answered Here</span>
-      <h1 id="faq-page-title">Frequently Asked Questions</h1>
-      <p class="lead">
-        Everything visitors in Cheran Ma Nagar, SITRA, Nehru Nagar, and Coimbatore International
-        Airport ask before visiting or ordering from Fillings Cafe.
-      </p>
+    <div class="container page-banner-inner">
+      <div>
+        <Breadcrumbs items={crumbs} />
+        <span class="sticker-ribbon">Got Questions? Answered Here</span>
+        <h1 id="faq-page-title">Frequently Asked Questions</h1>
+        <p class="lead">
+          Everything visitors in Cheran Ma Nagar, SITRA, Nehru Nagar, and Coimbatore International
+          Airport ask before visiting or ordering from Fillings Cafe.
+        </p>
+      </div>
+      <img
+        class="page-banner-mascot"
+        src="/design/mascot-curious.svg"
+        alt="Fillings Cafe curious thinking mascot"
+        width="140"
+        height="156"
+      />
     </div>
   </section>
 

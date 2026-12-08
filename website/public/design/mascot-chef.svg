@@ -1,0 +1,89 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 400" width="360" height="400">
+  <!-- Fillings Cafe Mascot: Heart-Eyes BBQ Chef Holding Spatula & Hot Skewer -->
+  <g stroke="#FFF7EC" stroke-width="5" stroke-linecap="round" fill="none">
+    <path d="M44 128 L24 114 M38 152 L16 150" />
+    <path d="M312 128 L334 118 M320 152 L342 150" />
+    <!-- Sizzle sparks -->
+    <path d="M42 74 C36 62 48 52 40 40" />
+    <path d="M62 66 C56 54 68 44 60 32" />
+  </g>
+
+  <!-- Right Arm Raised With Crispy Fries Box -->
+  <g stroke="#8E111E" stroke-width="9" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M238 220 C274 216 296 196 294 166 L276 168 C276 186 260 196 236 198 Z" fill="#FFF7EC" />
+  </g>
+  <!-- Fries Cup in Right Paw -->
+  <g transform="translate(274 108)" stroke="#8E111E" stroke-width="5" stroke-linejoin="round">
+    <path d="M8 22 L12 0 L20 0 L18 22 Z" fill="#F7C568" />
+    <path d="M18 22 L22 -4 L30 -4 L28 22 Z" fill="#F7C568" />
+    <path d="M28 22 L33 2 L41 2 L38 22 Z" fill="#F7C568" />
+    <path d="M6 20 L42 20 L37 52 L11 52 Z" fill="#FFF7EC" />
+    <rect x="15" y="29" width="18" height="10" rx="4" fill="#8E111E" stroke="none" />
+  </g>
+  <ellipse cx="290" cy="166" rx="13" ry="11" fill="#FFF7EC" stroke="#8E111E" stroke-width="6" />
+
+  <!-- Left Arm Flipping Grill Spatula -->
+  <g stroke="#8E111E" stroke-width="9" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M104 222 C74 224 58 206 58 182 L76 184 C76 198 88 204 108 203 Z" fill="#FFF7EC" />
+  </g>
+  <!-- Spatula & BBQ Bite -->
+  <g transform="translate(24 92)" stroke="#8E111E" stroke-width="5.5" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M40 86 L40 42" stroke="#FFF7EC" stroke-width="9" />
+    <path d="M40 86 L40 42" stroke="#8E111E" stroke-width="5.5" />
+    <rect x="18" y="12" width="44" height="32" rx="8" fill="#FFF7EC" />
+    <line x1="29" y1="20" x2="29" y2="36" stroke="#8E111E" stroke-width="4" />
+    <line x1="40" y1="20" x2="40" y2="36" stroke="#8E111E" stroke-width="4" />
+    <line x1="51" y1="20" x2="51" y2="36" stroke="#8E111E" stroke-width="4" />
+    <!-- Sizzling Tikka Patty on Spatula -->
+    <ellipse cx="40" cy="7" rx="20" ry="9" fill="#F7C568" />
+  </g>
+  <ellipse cx="66" cy="184" rx="14" ry="11" fill="#FFF7EC" stroke="#8E111E" stroke-width="6" />
+
+  <!-- Stance Legs & Sneakers -->
+  <path d="M148 288 C144 318 134 334 126 346" fill="none" stroke="#FFF7EC" stroke-width="18" stroke-linecap="round" />
+  <path d="M148 288 C144 318 134 334 126 346" fill="none" stroke="#8E111E" stroke-width="6" stroke-linecap="round" />
+  <g transform="translate(84 334)" stroke="#8E111E" stroke-width="6" stroke-linejoin="round">
+    <path d="M12 24 C6 12 22 4 40 6 L54 14 C64 16 68 24 64 30 L8 30 C4 30 4 26 12 24 Z" fill="#FFF7EC" />
+    <path d="M6 27 L66 27" stroke="#8E111E" stroke-width="4" />
+  </g>
+
+  <path d="M202 288 C210 318 220 334 228 346" fill="none" stroke="#FFF7EC" stroke-width="18" stroke-linecap="round" />
+  <path d="M202 288 C210 318 220 334 228 346" fill="none" stroke="#8E111E" stroke-width="6" stroke-linecap="round" />
+  <g transform="translate(202 336)" stroke="#8E111E" stroke-width="6" stroke-linejoin="round">
+    <path d="M8 24 C4 10 24 4 44 6 L58 14 C70 17 72 26 66 32 L6 32 C2 32 3 27 8 24 Z" fill="#FFF7EC" />
+    <path d="M5 28 L68 28" stroke="#8E111E" stroke-width="4" />
+  </g>
+
+  <!-- Tail Handle & Mug Body -->
+  <path d="M238 192 C282 184 294 236 260 264 C244 277 224 280 206 278" fill="none" stroke="#FFF7EC" stroke-width="26" stroke-linecap="round" />
+  <path d="M238 192 C282 184 294 236 260 264 C244 277 224 280 206 278" fill="none" stroke="#8E111E" stroke-width="7" stroke-linecap="round" />
+  <path d="M96 178 C96 168 244 168 244 178 L242 232 C240 278 212 296 170 296 C128 296 98 278 96 232 Z" fill="#FFF7EC" stroke="#8E111E" stroke-width="8" stroke-linejoin="round" />
+  <!-- Chef Apron Emblem -->
+  <rect x="122" y="218" width="96" height="44" rx="14" fill="#8E111E" />
+  <text x="170" y="246" text-anchor="middle" font-family="system-ui, sans-serif" font-weight="900" font-size="16" letter-spacing="1" fill="#FFF7EC">FILLINGS</text>
+
+  <!-- Cat Head + Puffy Chef Toque Hat -->
+  <path d="M114 178 C108 150 112 122 126 94 L142 54 L166 86 C182 84 196 86 210 92 L234 58 L236 106 C244 128 242 156 228 178 Z" fill="#FFF7EC" stroke="#8E111E" stroke-width="8" stroke-linejoin="round" />
+  <path d="M138 92 L144 69 L158 88 Z" fill="#F4A59C" stroke="#8E111E" stroke-width="3.5" stroke-linejoin="round" />
+  <path d="M212 95 L228 73 L228 102 Z" fill="#F4A59C" stroke="#8E111E" stroke-width="3.5" stroke-linejoin="round" />
+
+  <!-- Cute Tilted Chef Hat Between Ears -->
+  <g transform="translate(154 24) rotate(5)" stroke="#8E111E" stroke-width="6" stroke-linejoin="round">
+    <path d="M8 44 C-4 32 -2 12 14 10 C20 0 42 0 48 12 C64 12 64 34 52 44 Z" fill="#FFF7EC" />
+    <rect x="6" y="42" width="48" height="14" rx="5" fill="#F7C568" />
+  </g>
+
+  <!-- Heart-Eyes Emotion + Delighted Big Smile -->
+  <g>
+    <!-- Left Heart Eye -->
+    <path d="M153 142 C138 132 135 118 144 114 C150 111 153 117 153 119 C153 117 157 111 163 114 C172 118 168 132 153 142 Z" fill="#8E111E" />
+    <!-- Right Heart Eye -->
+    <path d="M197 144 C182 134 179 120 188 116 C194 113 197 119 197 121 C197 119 201 113 207 116 C216 120 212 134 197 144 Z" fill="#8E111E" />
+    <ellipse cx="128" cy="147" rx="10" ry="5.5" fill="#F4A59C" />
+    <ellipse cx="220" cy="150" rx="10" ry="5.5" fill="#F4A59C" />
+    <!-- Open Cheerful Foodie Grin -->
+    <path d="M153 152 Q174 155 194 152 Q190 174 174 174 Q157 174 153 152 Z" fill="#8E111E" />
+    <path d="M165 166 Q174 162 183 166 Q179 173 174 173 Q168 173 165 166 Z" fill="#F4A59C" />
+    <path d="M118 136 L100 132 M116 146 L98 148 M228 140 L246 136 M228 150 L246 152" stroke="#8E111E" stroke-width="4" stroke-linecap="round" />
+  </g>
+</svg>

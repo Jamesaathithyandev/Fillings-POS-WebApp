@@ -92,13 +92,6 @@ const homeFaqs = CAFE_FAQS.slice(0, 5);
             loading="eager"
           />
           <img
-            class="hero-seal-stamp"
-            src="/design/qr/07-Seal.svg"
-            alt="Fillings Cafe Seal"
-            width="124"
-            height="124"
-          />
-          <img
             class="hero-mascot-companion"
             src="/design/mascot-hero.svg"
             alt="Fillings Cafe friendly coffee-cat mascot holding a burger"
@@ -210,8 +203,8 @@ const homeFaqs = CAFE_FAQS.slice(0, 5);
         <div class="mascot-panel-red">
           <img
             class="mascot-showcase-svg"
-            src="/design/mascot-hero.svg"
-            alt="Fillings Cafe coffee-cat mascot character"
+            src="/design/mascot-chef.svg"
+            alt="Fillings Cafe heart-eyes chef mascot grilling BBQ and fries"
             width="280"
             height="310"
             loading="lazy"
@@ -254,7 +247,17 @@ const homeFaqs = CAFE_FAQS.slice(0, 5);
               in-store, this list stays current.
             </p>
           </div>
-          <a class="btn btn-primary" href="/order">Order Now</a>
+          <div class="ledger-header-actions">
+            <img
+              class="section-inline-mascot"
+              src="/design/mascot-party.svg"
+              alt="Fillings Cafe cheering mascot with milkshake"
+              width="90"
+              height="100"
+              loading="lazy"
+            />
+            <a class="btn btn-primary" href="/order">Order Now</a>
+          </div>
         </div>
 
         {catalog.notice && <p class="notice-banner">{catalog.notice}</p>}
@@ -312,7 +315,7 @@ const homeFaqs = CAFE_FAQS.slice(0, 5);
 
       <div class="grid-3">
         <article class="card step-card">
-          <img class="step-badge-corner" src="/design/mascot-sticker.svg" alt="" width="56" height="56" loading="lazy" />
+          <img class="step-badge-corner" src="/design/mascot-curious.svg" alt="Curious mascot browsing menu" width="80" height="89" loading="lazy" />
           <img class="card-photo" src="/design/paneer-tikka-sandwich.webp" alt="Browse Fillings Cafe menu items online" width="480" height="300" loading="lazy" />
           <span class="step-pill">Step 1 · Pick Live</span>
           <h3>Browse Real-Time Menu</h3>
@@ -323,7 +326,7 @@ const homeFaqs = CAFE_FAQS.slice(0, 5);
         </article>
 
         <article class="card step-card">
-          <img class="step-badge-corner" src="/design/mascot-sticker.svg" alt="" width="56" height="56" loading="lazy" />
+          <img class="step-badge-corner" src="/design/mascot-delivery.svg" alt="Excited speedy delivery mascot" width="80" height="89" loading="lazy" />
           <img class="card-photo" src="/design/iced-vietnamese-coffee.webp" alt="Order takeaway, Zomato or 3 km WhatsApp delivery" width="480" height="300" loading="lazy" />
           <span class="step-pill">Step 2 · Order Easy</span>
           <h3>Dine-In, WhatsApp 3 km, or Zomato</h3>
@@ -334,7 +337,7 @@ const homeFaqs = CAFE_FAQS.slice(0, 5);
         </article>
 
         <article class="card step-card">
-          <img class="step-badge-corner" src="/design/mascot-sticker.svg" alt="" width="56" height="56" loading="lazy" />
+          <img class="step-badge-corner" src="/design/mascot-chill.svg" alt="Cool sunglasses mascot sipping iced coffee" width="80" height="89" loading="lazy" />
           <img class="card-photo" src="/design/chocolate-brownie.webp" alt="Freshly grilled food and shakes served till 11 PM" width="480" height="300" loading="lazy" />
           <span class="step-pill">Step 3 · Hang Out</span>
           <h3>Work, Chill &amp; Feast Till 11 PM</h3>
@@ -350,9 +353,19 @@ const homeFaqs = CAFE_FAQS.slice(0, 5);
   <!-- Quick Answers Accordion -->
   <section class="section section-tinted">
     <div class="container stack-md">
-      <div>
-        <h2 id="home-faq-title">Quick Answers About Visiting Fillings Cafe</h2>
-        <p>Everything visitors ask before visiting or ordering in Cheran Ma Nagar, Coimbatore.</p>
+      <div class="menu-card-footer">
+        <div>
+          <h2 id="home-faq-title">Quick Answers About Visiting Fillings Cafe</h2>
+          <p>Everything visitors ask before visiting or ordering in Cheran Ma Nagar, Coimbatore.</p>
+        </div>
+        <img
+          class="section-inline-mascot"
+          src="/design/mascot-curious.svg"
+          alt="Fillings Cafe winking curious mascot"
+          width="86"
+          height="96"
+          loading="lazy"
+        />
       </div>
       <div class="faq-list" aria-labelledby="home-faq-title">
         {

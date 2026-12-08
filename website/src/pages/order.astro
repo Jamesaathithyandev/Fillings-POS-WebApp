@@ -23,15 +23,24 @@ const crumbs = [
   schemas={[buildBreadcrumbSchema(crumbs)]}
 >
   <section class="page-banner">
-    <div class="container">
-      <Breadcrumbs items={crumbs} />
-      <span class="sticker-ribbon">Takeaway &amp; 3 km Direct Delivery</span>
-      <h1>Order From Fillings Cafe Coimbatore</h1>
-      <p class="lead">
-        Open <strong>{CAFE.hoursDisplay}</strong>. Order directly for quick takeaway or delivery
-        within <strong>{CAFE.deliveryRadiusKm} km</strong> around Cheran Ma Nagar, SITRA &amp;
-        Nehru Nagar, or order through Zomato.
-      </p>
+    <div class="container page-banner-inner">
+      <div>
+        <Breadcrumbs items={crumbs} />
+        <span class="sticker-ribbon">Takeaway &amp; 3 km Direct Delivery</span>
+        <h1>Order From Fillings Cafe Coimbatore</h1>
+        <p class="lead">
+          Open <strong>{CAFE.hoursDisplay}</strong>. Order directly for quick takeaway or delivery
+          within <strong>{CAFE.deliveryRadiusKm} km</strong> around Cheran Ma Nagar, SITRA &amp;
+          Nehru Nagar, or order through Zomato.
+        </p>
+      </div>
+      <img
+        class="page-banner-mascot"
+        src="/design/mascot-delivery.svg"
+        alt="Fillings Cafe speedy 3 km delivery mascot running with takeaway bag"
+        width="140"
+        height="156"
+      />
     </div>
   </section>
 

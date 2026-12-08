@@ -1,0 +1,76 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 400" width="360" height="400">
+  <!-- Fillings Cafe Mascot: Joyful Confetti Party Cat (Thumbs Up & Shake) -->
+  <!-- Confetti Sparkles Around Head -->
+  <g fill="#F7C568" stroke="#FFF7EC" stroke-width="2">
+    <path d="M62 84 L68 72 L74 84 L86 90 L74 96 L68 108 L62 96 L50 90 Z" />
+    <path d="M294 76 L299 66 L304 76 L314 81 L304 86 L299 96 L294 86 L284 81 Z" />
+    <circle cx="96" cy="54" r="6" fill="#FFF7EC" stroke="none" />
+    <circle cx="264" cy="48" r="5" fill="#FFF7EC" stroke="none" />
+  </g>
+
+  <!-- Right Arm Enthusiastic Thumbs-Up -->
+  <g stroke="#8E111E" stroke-width="9" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M236 218 C274 214 296 190 294 158 L274 160 C272 180 256 192 234 196 Z" fill="#FFF7EC" />
+  </g>
+  <g transform="translate(274 120)" stroke="#8E111E" stroke-width="6.5" stroke-linejoin="round">
+    <path d="M6 38 C2 24 8 18 16 18 L18 -4 C19 -12 31 -10 29 2 L27 18 L38 18 C46 18 46 28 38 30 C44 32 42 40 34 42 C24 46 10 46 6 38 Z" fill="#FFF7EC" />
+  </g>
+
+  <!-- Left Arm Holding Frothy Strawberry Shake -->
+  <g stroke="#8E111E" stroke-width="9" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M104 222 C74 228 54 214 58 188 L76 190 C75 204 88 210 108 205 Z" fill="#FFF7EC" />
+  </g>
+  <g transform="translate(28 108)" stroke="#8E111E" stroke-width="5.5" stroke-linejoin="round">
+    <!-- Whipped Cream Swirl + Cherry -->
+    <circle cx="34" cy="6" r="6" fill="#A41623" />
+    <path d="M16 28 C12 18 22 10 34 12 C46 10 56 18 52 28 Z" fill="#FFF7EC" />
+    <!-- Tall Shake Glass -->
+    <path d="M14 28 L54 28 L46 78 L22 78 Z" fill="#F4A59C" />
+    <path d="M18 42 L50 42" stroke="#FFF7EC" stroke-width="4" />
+  </g>
+  <ellipse cx="64" cy="194" rx="14" ry="11" fill="#FFF7EC" stroke="#8E111E" stroke-width="6" />
+
+  <!-- Bouncy Jumping Legs -->
+  <path d="M150 288 C142 316 130 330 116 340" fill="none" stroke="#FFF7EC" stroke-width="18" stroke-linecap="round" />
+  <path d="M150 288 C142 316 130 330 116 340" fill="none" stroke="#8E111E" stroke-width="6" stroke-linecap="round" />
+  <g transform="translate(76 326) rotate(-8)" stroke="#8E111E" stroke-width="6" stroke-linejoin="round">
+    <path d="M12 24 C6 12 22 4 40 6 L54 14 C64 16 68 24 64 30 L8 30 C4 30 4 26 12 24 Z" fill="#FFF7EC" />
+    <path d="M6 27 L66 27" stroke="#8E111E" stroke-width="4" />
+  </g>
+
+  <path d="M204 288 C216 316 228 332 242 342" fill="none" stroke="#FFF7EC" stroke-width="18" stroke-linecap="round" />
+  <path d="M204 288 C216 316 228 332 242 342" fill="none" stroke="#8E111E" stroke-width="6" stroke-linecap="round" />
+  <g transform="translate(212 330) rotate(8)" stroke="#8E111E" stroke-width="6" stroke-linejoin="round">
+    <path d="M8 24 C4 10 24 4 44 6 L58 14 C70 17 72 26 66 32 L6 32 C2 32 3 27 8 24 Z" fill="#FFF7EC" />
+    <path d="M5 28 L68 28" stroke="#8E111E" stroke-width="4" />
+  </g>
+
+  <!-- Tail Handle & Mug Body -->
+  <path d="M238 192 C282 184 294 236 260 264 C244 277 224 280 206 278" fill="none" stroke="#FFF7EC" stroke-width="26" stroke-linecap="round" />
+  <path d="M238 192 C282 184 294 236 260 264 C244 277 224 280 206 278" fill="none" stroke="#8E111E" stroke-width="7" stroke-linecap="round" />
+  <path d="M96 178 C96 168 244 168 244 178 L242 232 C240 278 212 296 170 296 C128 296 98 278 96 232 Z" fill="#FFF7EC" stroke="#8E111E" stroke-width="8" stroke-linejoin="round" />
+  <rect x="122" y="218" width="96" height="44" rx="14" fill="#8E111E" />
+  <text x="170" y="246" text-anchor="middle" font-family="system-ui, sans-serif" font-weight="900" font-size="16" letter-spacing="1" fill="#FFF7EC">FILLINGS</text>
+
+  <!-- Cat Head + Cute Party Cone Hat -->
+  <path d="M114 178 C108 150 112 122 126 94 L142 54 L166 86 C182 84 196 86 210 92 L234 58 L236 106 C244 128 242 156 228 178 Z" fill="#FFF7EC" stroke="#8E111E" stroke-width="8" stroke-linejoin="round" />
+  <path d="M138 92 L144 69 L158 88 Z" fill="#F4A59C" stroke="#8E111E" stroke-width="3.5" stroke-linejoin="round" />
+  <path d="M212 95 L228 73 L228 102 Z" fill="#F4A59C" stroke="#8E111E" stroke-width="3.5" stroke-linejoin="round" />
+
+  <!-- Party Hat Between Ears -->
+  <g transform="translate(162 24) rotate(-8)" stroke="#8E111E" stroke-width="5.5" stroke-linejoin="round">
+    <polygon points="24,6 4,58 44,58" fill="#F7C568" />
+    <circle cx="24" cy="4" r="8" fill="#FFF7EC" />
+  </g>
+
+  <!-- Joyful ^ ^ Squint Eyes + Big Cheer Laugh -->
+  <g>
+    <path d="M136 132 Q151 112 166 132" fill="none" stroke="#8E111E" stroke-width="6.5" stroke-linecap="round" />
+    <path d="M182 134 Q197 114 212 134" fill="none" stroke="#8E111E" stroke-width="6.5" stroke-linecap="round" />
+    <ellipse cx="128" cy="147" rx="10" ry="5.5" fill="#F4A59C" />
+    <ellipse cx="220" cy="149" rx="10" ry="5.5" fill="#F4A59C" />
+    <path d="M150 150 Q174 154 196 150 Q192 175 174 175 Q155 175 150 150 Z" fill="#8E111E" />
+    <path d="M164 166 Q174 161 184 166 Q179 174 174 174 Q168 174 164 166 Z" fill="#F4A59C" />
+    <path d="M118 136 L100 132 M116 146 L98 148 M228 140 L246 136 M228 150 L246 152" stroke="#8E111E" stroke-width="4" stroke-linecap="round" />
+  </g>
+</svg>

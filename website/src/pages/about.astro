@@ -23,14 +23,23 @@ const crumbs = [
   schemas={[buildBreadcrumbSchema(crumbs)]}
 >
   <section class="page-banner">
-    <div class="container">
-      <Breadcrumbs items={crumbs} />
-      <span class="sticker-ribbon">Coimbatore Hangout · Cheran Ma Nagar</span>
-      <h1>Our Story · Fillings Cafe</h1>
-      <p class="lead">
-        A neighborhood cafe built for honest flavours, relaxed conversations, and long focus
-        sessions in Cheran Ma Nagar—open every day from <strong>{CAFE.hoursDisplay}</strong>.
-      </p>
+    <div class="container page-banner-inner">
+      <div>
+        <Breadcrumbs items={crumbs} />
+        <span class="sticker-ribbon">Coimbatore Hangout · Cheran Ma Nagar</span>
+        <h1>Our Story · Fillings Cafe</h1>
+        <p class="lead">
+          A neighborhood cafe built for honest flavours, relaxed conversations, and long focus
+          sessions in Cheran Ma Nagar—open every day from <strong>{CAFE.hoursDisplay}</strong>.
+        </p>
+      </div>
+      <img
+        class="page-banner-mascot"
+        src="/design/mascot-hero.svg"
+        alt="Fillings Cafe waving mascot holding a burger"
+        width="140"
+        height="156"
+      />
     </div>
   </section>
 
@@ -40,13 +49,13 @@ const crumbs = [
         <div class="mascot-panel-red">
           <img
             class="mascot-showcase-svg"
-            src="/design/mascot-hero.svg"
-            alt="Fillings Cafe coffee-cat mascot character"
+            src="/design/mascot-chill.svg"
+            alt="Fillings Cafe chill sunglasses mascot sipping iced coffee"
             width="280"
             height="310"
             loading="lazy"
           />
-          <p class="mascot-tilted-headline">FRESHLY FILLED · VEG &amp; NON-VEG</p>
+          <p class="mascot-tilted-headline">CHILL · WI-FI · VEG &amp; NON-VEG</p>
         </div>
 
         <div class="mascot-panel-cream">

@@ -1,0 +1,80 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 400" width="360" height="400">
+  <!-- Fillings Cafe Mascot: Chill Sunglasses Sipping Iced Vietnamese Coffee -->
+  <!-- Wi-Fi & Vibe Spark Arcs Overhead -->
+  <g stroke="#FFF7EC" stroke-width="5" stroke-linecap="round" fill="none">
+    <path d="M164 40 Q180 28 196 40" />
+    <path d="M152 28 Q180 10 208 28" />
+    <circle cx="180" cy="50" r="3.5" fill="#FFF7EC" stroke="none" />
+    <path d="M46 142 L26 130 M312 138 L334 128" />
+  </g>
+
+  <!-- Right Arm Relaxed Cool Point -->
+  <g stroke="#8E111E" stroke-width="9" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M236 218 C272 214 294 202 296 178 C297 170 288 167 280 172 C276 190 258 196 234 198 Z" fill="#FFF7EC" />
+  </g>
+  <g transform="translate(274 148)" stroke="#8E111E" stroke-width="6" stroke-linejoin="round">
+    <circle cx="18" cy="24" r="14" fill="#FFF7EC" />
+    <path d="M22 14 L26 -4 C28 -10 37 -8 35 0 L30 22" fill="#FFF7EC" />
+  </g>
+
+  <!-- Left Arm Holding Iced Coffee Cup With Straw -->
+  <g stroke="#8E111E" stroke-width="9" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M104 222 C74 228 56 216 58 192 L76 192 C75 204 86 210 108 205 Z" fill="#FFF7EC" />
+  </g>
+  <g transform="translate(28 112)" stroke="#8E111E" stroke-width="5.5" stroke-linejoin="round" stroke-linecap="round">
+    <!-- Bent Straw -->
+    <path d="M36 22 L42 -4 L54 -8" fill="none" stroke="#FFF7EC" stroke-width="7" />
+    <path d="M36 22 L42 -4 L54 -8" fill="none" stroke="#8E111E" stroke-width="4.5" />
+    <!-- Dome Lid -->
+    <path d="M10 26 C12 10 56 10 58 26 Z" fill="#FFF7EC" />
+    <!-- Cup -->
+    <path d="M12 26 L56 26 L49 78 L19 78 Z" fill="#F7C568" />
+    <path d="M16 44 L52 44 L49 78 L19 78 Z" fill="#FFF7EC" />
+    <circle cx="28" cy="34" r="4" fill="#FFF7EC" stroke="#8E111E" stroke-width="3" />
+    <circle cx="42" cy="35" r="4" fill="#FFF7EC" stroke="#8E111E" stroke-width="3" />
+  </g>
+  <ellipse cx="64" cy="196" rx="14" ry="11" fill="#FFF7EC" stroke="#8E111E" stroke-width="6" />
+
+  <!-- Crossed-Ankle Chill Walking Legs -->
+  <path d="M150 288 C144 318 134 334 122 346" fill="none" stroke="#FFF7EC" stroke-width="18" stroke-linecap="round" />
+  <path d="M150 288 C144 318 134 334 122 346" fill="none" stroke="#8E111E" stroke-width="6" stroke-linecap="round" />
+  <g transform="translate(80 334)" stroke="#8E111E" stroke-width="6" stroke-linejoin="round">
+    <path d="M12 24 C6 12 22 4 40 6 L54 14 C64 16 68 24 64 30 L8 30 C4 30 4 26 12 24 Z" fill="#FFF7EC" />
+    <path d="M6 27 L66 27" stroke="#8E111E" stroke-width="4" />
+  </g>
+
+  <path d="M204 288 C214 318 226 336 240 348" fill="none" stroke="#FFF7EC" stroke-width="18" stroke-linecap="round" />
+  <path d="M204 288 C214 318 226 336 240 348" fill="none" stroke="#8E111E" stroke-width="6" stroke-linecap="round" />
+  <g transform="translate(212 338)" stroke="#8E111E" stroke-width="6" stroke-linejoin="round">
+    <path d="M8 24 C4 10 24 4 44 6 L58 14 C70 17 72 26 66 32 L6 32 C2 32 3 27 8 24 Z" fill="#FFF7EC" />
+    <path d="M5 28 L68 28" stroke="#8E111E" stroke-width="4" />
+  </g>
+
+  <!-- Tail Handle & Mug Body -->
+  <path d="M238 192 C282 184 294 236 260 264 C244 277 224 280 206 278" fill="none" stroke="#FFF7EC" stroke-width="26" stroke-linecap="round" />
+  <path d="M238 192 C282 184 294 236 260 264 C244 277 224 280 206 278" fill="none" stroke="#8E111E" stroke-width="7" stroke-linecap="round" />
+  <path d="M96 178 C96 168 244 168 244 178 L242 232 C240 278 212 296 170 296 C128 296 98 278 96 232 Z" fill="#FFF7EC" stroke="#8E111E" stroke-width="8" stroke-linejoin="round" />
+  <rect x="122" y="218" width="96" height="44" rx="14" fill="#8E111E" />
+  <text x="170" y="246" text-anchor="middle" font-family="system-ui, sans-serif" font-weight="900" font-size="16" letter-spacing="1" fill="#FFF7EC">FILLINGS</text>
+
+  <!-- Cat Head -->
+  <path d="M114 178 C108 150 112 122 126 94 L142 54 L166 86 C182 84 196 86 210 92 L234 58 L236 106 C244 128 242 156 228 178 Z" fill="#FFF7EC" stroke="#8E111E" stroke-width="8" stroke-linejoin="round" />
+  <path d="M138 92 L144 69 L158 88 Z" fill="#F4A59C" stroke="#8E111E" stroke-width="3.5" stroke-linejoin="round" />
+  <path d="M212 95 L228 73 L228 102 Z" fill="#F4A59C" stroke="#8E111E" stroke-width="3.5" stroke-linejoin="round" />
+
+  <!-- Cool Retro Sunglasses & Confident Smirk -->
+  <g>
+    <!-- Sunglasses Frame -->
+    <path d="M120 116 L170 118 C170 140 160 146 144 146 C126 146 120 136 120 116 Z" fill="#8E111E" stroke="#8E111E" stroke-width="4" stroke-linejoin="round" />
+    <path d="M180 119 L230 120 C228 140 218 148 202 148 C184 148 180 138 180 119 Z" fill="#8E111E" stroke="#8E111E" stroke-width="4" stroke-linejoin="round" />
+    <path d="M168 122 Q175 119 182 123" stroke="#8E111E" stroke-width="5" fill="none" />
+    <!-- Gloss highlights on lenses -->
+    <path d="M130 124 L142 122 L134 138 Z" fill="#FFF7EC" opacity="0.85" />
+    <path d="M190 126 L202 124 L194 140 Z" fill="#FFF7EC" opacity="0.85" />
+    <!-- Cheeks & Relaxed Smirk -->
+    <ellipse cx="127" cy="151" rx="8.5" ry="4.5" fill="#F4A59C" opacity="0.8" />
+    <ellipse cx="220" cy="153" rx="8.5" ry="4.5" fill="#F4A59C" opacity="0.8" />
+    <path d="M156 158 Q178 172 198 152" fill="none" stroke="#8E111E" stroke-width="5.5" stroke-linecap="round" />
+    <path d="M118 140 L100 136 M116 150 L98 152 M228 144 L246 140 M228 154 L246 156" stroke="#8E111E" stroke-width="4" stroke-linecap="round" />
+  </g>
+</svg>

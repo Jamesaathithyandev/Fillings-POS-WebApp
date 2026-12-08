@@ -527,8 +527,32 @@
     background-image: url('/design/mascot-pattern.svg');
     background-size: 240px 240px;
     color: #fff7ec;
-    padding-block: clamp(2rem, 4vw, 3.25rem);
+    padding-block: clamp(2rem, 4vw, 3.1rem);
     border-block-end: 4px solid var(--amber);
+  }
+
+  .page-banner-inner {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 1.5rem;
+  }
+
+  .page-banner-mascot {
+    inline-size: clamp(6.8rem, 12vw, 9.2rem);
+    block-size: auto;
+    filter: drop-shadow(0 12px 22px rgba(45, 5, 10, 0.38));
+    justify-self: center;
+  }
+
+  @media (max-width: 720px) {
+    .page-banner-inner {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .page-banner-mascot {
+      inline-size: 6.5rem;
+      justify-self: start;
+    }
   }
 
   .page-banner h1 {
@@ -734,17 +758,6 @@
     background: var(--surface-alt);
   }
 
-  .hero-seal-stamp {
-    position: absolute;
-    inset-block-start: -1.15rem;
-    inset-inline-start: -0.95rem;
-    inline-size: 6.2rem;
-    block-size: 6.2rem;
-    transform: rotate(-10deg);
-    filter: drop-shadow(0 8px 16px rgba(45, 5, 10, 0.35));
-    pointer-events: none;
-  }
-
   .hero-mascot-companion {
     position: absolute;
     inset-block-end: -1.5rem;
@@ -756,12 +769,6 @@
   }
 
   @media (max-width: 520px) {
-    .hero-seal-stamp {
-      inline-size: 4.8rem;
-      block-size: 4.8rem;
-      inset-block-start: -0.75rem;
-      inset-inline-start: -0.35rem;
-    }
     .hero-mascot-companion {
       inline-size: 6.6rem;
       inset-block-end: -1rem;
@@ -939,17 +946,31 @@
 
   .step-card {
     position: relative;
-    padding-block-start: 1.35rem;
+    padding-block-start: 1.55rem;
   }
 
   .step-badge-corner {
     position: absolute;
-    inset-block-start: -0.85rem;
-    inset-inline-end: 0.9rem;
-    inline-size: 3.4rem;
-    block-size: 3.4rem;
-    filter: drop-shadow(0 4px 10px rgba(94, 9, 17, 0.18));
+    inset-block-start: -1.7rem;
+    inset-inline-end: 0.75rem;
+    inline-size: 4.8rem;
+    block-size: auto;
+    filter: drop-shadow(0 6px 12px rgba(94, 9, 17, 0.22));
     pointer-events: none;
+  }
+
+  .ledger-header-actions {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+    flex-shrink: 0;
+  }
+
+  .section-inline-mascot {
+    inline-size: clamp(4.6rem, 8vw, 6.2rem);
+    block-size: auto;
+    filter: drop-shadow(0 6px 12px rgba(94, 9, 17, 0.16));
+    flex-shrink: 0;
   }
 
   .step-pill {

@@ -87,19 +87,28 @@ const siblingCategories =
   }
 >
   <section class="page-banner">
-    <div class="container">
-      <Breadcrumbs items={crumbs} />
-      <span class="sticker-ribbon">Fillings Live Menu Category</span>
-      <h1>{headingText}</h1>
-      <p class="lead">
-        {
-          matchedCategory?.shortDescription ??
-            plannedMeta?.shortDescription ??
-            'We could not find that menu category.'
-        }{' '}
-        Served daily <strong>{CAFE.hoursDisplay}</strong> near SITRA, Nehru Nagar &amp; Coimbatore
-        International Airport.
-      </p>
+    <div class="container page-banner-inner">
+      <div>
+        <Breadcrumbs items={crumbs} />
+        <span class="sticker-ribbon">Fillings Live Menu Category</span>
+        <h1>{headingText}</h1>
+        <p class="lead">
+          {
+            matchedCategory?.shortDescription ??
+              plannedMeta?.shortDescription ??
+              'We could not find that menu category.'
+          }{' '}
+          Served daily <strong>{CAFE.hoursDisplay}</strong> near SITRA, Nehru Nagar &amp; Coimbatore
+          International Airport.
+        </p>
+      </div>
+      <img
+        class="page-banner-mascot"
+        src="/design/mascot-chef.svg"
+        alt="Fillings Cafe heart-eyes BBQ chef mascot"
+        width="140"
+        height="156"
+      />
     </div>
   </section>
 

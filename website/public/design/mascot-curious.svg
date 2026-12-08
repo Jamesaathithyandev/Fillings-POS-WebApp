@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 400" width="360" height="400">
+  <!-- Fillings Cafe Mascot: Playful Winking & Thinking Menu/FAQ Guide -->
+  <!-- Question / Discovery Spark -->
+  <g stroke="#FFF7EC" stroke-width="5" stroke-linecap="round" fill="none">
+    <path d="M276 58 C276 42 300 42 300 56 C300 66 286 68 286 78" />
+    <circle cx="286" cy="92" r="4" fill="#FFF7EC" stroke="none" />
+    <path d="M46 136 L26 124 M40 160 L18 158" />
+  </g>
+
+  <!-- Right Arm Pointing Up Cheerfully -->
+  <g stroke="#8E111E" stroke-width="9" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M236 218 C272 214 294 192 292 162 L274 164 C272 184 256 194 234 196 Z" fill="#FFF7EC" />
+  </g>
+  <g transform="translate(268 118)" stroke="#8E111E" stroke-width="6.5" stroke-linejoin="round">
+    <path d="M12 46 C2 42 0 30 8 24 L14 2 L24 -4 C28 0 28 14 24 24 L36 26 C44 28 42 42 32 46 C24 49 18 48 12 46 Z" fill="#FFF7EC" />
+  </g>
+
+  <!-- Left Arm Hand-On-Chin Curious Thinking Pose -->
+  <g stroke="#8E111E" stroke-width="9" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M104 222 C74 224 64 200 84 176 L98 184 C88 198 92 208 110 206 Z" fill="#FFF7EC" />
+  </g>
+  <ellipse cx="94" cy="174" rx="14" ry="11" fill="#FFF7EC" stroke="#8E111E" stroke-width="6" />
+
+  <!-- Casual Standing Legs & Sneakers -->
+  <path d="M150 288 C144 318 134 334 126 346" fill="none" stroke="#FFF7EC" stroke-width="18" stroke-linecap="round" />
+  <path d="M150 288 C144 318 134 334 126 346" fill="none" stroke="#8E111E" stroke-width="6" stroke-linecap="round" />
+  <g transform="translate(84 334)" stroke="#8E111E" stroke-width="6" stroke-linejoin="round">
+    <path d="M12 24 C6 12 22 4 40 6 L54 14 C64 16 68 24 64 30 L8 30 C4 30 4 26 12 24 Z" fill="#FFF7EC" />
+    <path d="M6 27 L66 27" stroke="#8E111E" stroke-width="4" />
+  </g>
+
+  <path d="M204 288 C212 318 224 336 236 348" fill="none" stroke="#FFF7EC" stroke-width="18" stroke-linecap="round" />
+  <path d="M204 288 C212 318 224 336 236 348" fill="none" stroke="#8E111E" stroke-width="6" stroke-linecap="round" />
+  <g transform="translate(208 338)" stroke="#8E111E" stroke-width="6" stroke-linejoin="round">
+    <path d="M8 24 C4 10 24 4 44 6 L58 14 C70 17 72 26 66 32 L6 32 C2 32 3 27 8 24 Z" fill="#FFF7EC" />
+    <path d="M5 28 L68 28" stroke="#8E111E" stroke-width="4" />
+  </g>
+
+  <!-- Tail Handle & Mug Body -->
+  <path d="M238 192 C282 184 294 236 260 264 C244 277 224 280 206 278" fill="none" stroke="#FFF7EC" stroke-width="26" stroke-linecap="round" />
+  <path d="M238 192 C282 184 294 236 260 264 C244 277 224 280 206 278" fill="none" stroke="#8E111E" stroke-width="7" stroke-linecap="round" />
+  <path d="M96 178 C96 168 244 168 244 178 L242 232 C240 278 212 296 170 296 C128 296 98 278 96 232 Z" fill="#FFF7EC" stroke="#8E111E" stroke-width="8" stroke-linejoin="round" />
+  <rect x="122" y="218" width="96" height="44" rx="14" fill="#8E111E" />
+  <text x="170" y="246" text-anchor="middle" font-family="system-ui, sans-serif" font-weight="900" font-size="16" letter-spacing="1" fill="#FFF7EC">FILLINGS</text>
+
+  <!-- Cat Head (Slightly Tilted Curious) -->
+  <g transform="rotate(-5 170 135)">
+    <path d="M114 178 C108 150 112 122 126 94 L142 54 L166 86 C182 84 196 86 210 92 L234 58 L236 106 C244 128 242 156 228 178 Z" fill="#FFF7EC" stroke="#8E111E" stroke-width="8" stroke-linejoin="round" />
+    <path d="M138 92 L144 69 L158 88 Z" fill="#F4A59C" stroke="#8E111E" stroke-width="3.5" stroke-linejoin="round" />
+    <path d="M212 95 L228 73 L228 102 Z" fill="#F4A59C" stroke="#8E111E" stroke-width="3.5" stroke-linejoin="round" />
+
+    <!-- Winking + Raised Brow Playful Smile -->
+    <g>
+      <!-- Left Open Pie-Cut Eye -->
+      <circle cx="152" cy="128" r="14" fill="#8E111E" />
+      <path d="M152 128 L163 120 A14 14 0 0 1 163 136 Z" fill="#FFF7EC" />
+      <circle cx="147" cy="123" r="3.5" fill="#FFF7EC" />
+      <!-- Right Happy Wink Eye -->
+      <path d="M182 132 Q196 116 211 132" fill="none" stroke="#8E111E" stroke-width="6.5" stroke-linecap="round" />
+      <!-- Cheeks & Cute Cat Grin -->
+      <ellipse cx="128" cy="145" rx="9" ry="5" fill="#F4A59C" opacity="0.85" />
+      <ellipse cx="218" cy="148" rx="9" ry="5" fill="#F4A59C" opacity="0.85" />
+      <path d="M168 142 L178 142 L173 148 Z" fill="#8E111E" />
+      <path d="M154 154 Q174 170 194 152" fill="none" stroke="#8E111E" stroke-width="5.5" stroke-linecap="round" />
+      <path d="M118 136 L100 132 M116 146 L98 148 M228 140 L246 136 M228 150 L246 152" stroke="#8E111E" stroke-width="4" stroke-linecap="round" />
+    </g>
+  </g>
+</svg>

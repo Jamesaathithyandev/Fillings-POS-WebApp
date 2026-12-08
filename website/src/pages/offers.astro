@@ -25,15 +25,24 @@ const crumbs = [
   schemas={[buildBreadcrumbSchema(crumbs)]}
 >
   <section class="page-banner">
-    <div class="container">
-      <Breadcrumbs items={crumbs} />
-      <span class="sticker-ribbon">Live Deals · Synced With Store</span>
-      <h1>Combos &amp; Live Offers</h1>
-      <p class="lead">
-        Fresh meal pairings, daily picks, and timed specials fetched live from our cafe database.
-        Available for dine-in, takeaway, and direct 3 km orders via{' '}
-        <a href={CAFE.phoneHref}>{CAFE.phoneDisplay}</a>.
-      </p>
+    <div class="container page-banner-inner">
+      <div>
+        <Breadcrumbs items={crumbs} />
+        <span class="sticker-ribbon">Live Deals · Synced With Store</span>
+        <h1>Combos &amp; Live Offers</h1>
+        <p class="lead">
+          Fresh meal pairings, daily picks, and timed specials fetched live from our cafe database.
+          Available for dine-in, takeaway, and direct 3 km orders via{' '}
+          <a href={CAFE.phoneHref}>{CAFE.phoneDisplay}</a>.
+        </p>
+      </div>
+      <img
+        class="page-banner-mascot"
+        src="/design/mascot-party.svg"
+        alt="Fillings Cafe joyful party mascot celebrating combos and offers"
+        width="140"
+        height="156"
+      />
     </div>
   </section>
 
