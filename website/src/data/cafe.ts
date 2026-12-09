@@ -1,4 +1,4 @@
-export const SITE_URL = 'https://fillings.in';
+export const SITE_URL = 'https://www.fillingscafe.in';
 
 export const CAFE = {
   name: 'Fillings Cafe',
@@ -74,7 +74,7 @@ export const PLANNED_CATEGORIES: PlannedCategoryMeta[] = [
     seoDescription:
       'Juicy Veg & Non-Veg burgers near SITRA, Nehru Nagar & Coimbatore Airport. Freshly grilled at Fillings Cafe from 9 AM to 11 PM daily.',
     aliases: ['burgers', 'burger'],
-    fallbackImage: '/design/coffee-sandwich-combo.png',
+    fallbackImage: '/design/coffee-sandwich-combo.webp',
   },
   {
     slug: 'wraps-sandwiches',

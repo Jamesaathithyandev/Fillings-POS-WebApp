@@ -1,15 +1,15 @@
 import { defineConfig, sessionDrivers } from 'astro/config';
-import cloudflare from '@astrojs/cloudflare';
+import vercel from '@astrojs/vercel';
 
 export default defineConfig({
-  site: 'https://fillings.in',
+  site: 'https://www.fillingscafe.in',
   output: 'server',
   trailingSlash: 'ignore',
   session: {
     driver: sessionDrivers.memory(),
   },
-  adapter: cloudflare({
-    imageService: 'passthrough',
+  adapter: vercel({
+    imageService: false,
   }),
   build: {
     inlineStylesheets: 'auto',

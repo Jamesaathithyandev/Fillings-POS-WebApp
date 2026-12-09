@@ -6,11 +6,11 @@
   "scripts": {
     "dev": "astro dev",
     "build": "astro check && astro build",
-    "preview": "wrangler dev",
+    "preview": "astro preview",
     "check": "astro check"
   },
   "dependencies": {
-    "@astrojs/cloudflare": "^14.4.10",
+    "@astrojs/vercel": "^12.0.0",
     "@fontsource-variable/bricolage-grotesque": "^5.3.1",
     "@fontsource-variable/fraunces": "^5.3.1",
     "@fontsource-variable/nunito": "^5.3.0",
@@ -19,7 +19,6 @@
   },
   "devDependencies": {
     "@astrojs/check": "^0.9.8",
-    "typescript": "^5.9.3",
-    "wrangler": "^4.125.0"
+    "typescript": "^5.9.3"
   }
 }

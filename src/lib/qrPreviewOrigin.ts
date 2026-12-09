@@ -33,7 +33,12 @@ export async function resolvePublicPreviewOrigin(): Promise<string> {
 
   const h = await headers();
   const host = h.get('x-forwarded-host') ?? h.get('host') ?? '';
+  const hostname = host.split(',')[0].trim().toLowerCase().split(':')[0];
   const proto = h.get('x-forwarded-proto') ?? 'http';
+
+  if (hostname === 'pos.fillingscafe.in' || hostname === 'order.fillingscafe.in') {
+    return 'https://order.fillingscafe.in';
+  }
 
   if (host && !/^(localhost|127\.0\.0\.1)(:\d+)?$/i.test(host)) {
     return `${proto}://${host}`;

@@ -1,4 +1,3 @@
-import { env as cfEnv } from 'cloudflare:workers';
 import {
   resolveCanonicalCategorySlug,
   resolvePlannedCategoryMeta,
@@ -22,21 +21,14 @@ interface RuntimeSupabaseConfig {
 }
 
 function readRuntimeVar(name: string): string | undefined {
-  try {
-    const record = cfEnv as unknown as Record<string, unknown> | undefined;
-    const cfVal = record?.[name];
-    if (typeof cfVal === 'string' && cfVal.trim()) return cfVal.trim();
-  } catch {
-    // Fallback outside workerd runtime
-  }
-  const metaEnv = (import.meta as unknown as { env?: Record<string, unknown> }).env;
-  const viteVal = metaEnv?.[name];
-  if (typeof viteVal === 'string' && viteVal.trim()) return viteVal.trim();
   const procVal =
     typeof globalThis !== 'undefined' &&
     'process' in globalThis &&
     (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env?.[name];
   if (typeof procVal === 'string' && procVal.trim()) return procVal.trim();
+  const metaEnv = (import.meta as unknown as { env?: Record<string, unknown> }).env;
+  const viteVal = metaEnv?.[name];
+  if (typeof viteVal === 'string' && viteVal.trim()) return viteVal.trim();
   return undefined;
 }
 
@@ -312,7 +304,7 @@ async function fetchFreshStorefrontCatalog(
     return {
       status: 'unconfigured',
       notice:
-        'Live database credentials (SUPABASE_URL & key) are not configured in this preview environment yet. Connect them in Cloudflare Pages environment settings to stream your live menu.',
+        'Live database credentials (SUPABASE_URL & key) are not configured in this environment yet. Add them in Vercel Project Environment Variables to stream your live menu.',
       isDemoData: false,
       generatedAt: now.toISOString(),
       categories: [],
