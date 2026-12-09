@@ -65,6 +65,18 @@ const onMenuSection = currentPath === '/menu' || currentPath.startsWith('/menu/'
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!-- Google tag (GTM-W536VWVL) -->
+    <script
+      is:inline
+      async
+      fetchpriority="low"
+      src="https://www.googletagmanager.com/gtm.js?id=GTM-W536VWVL"
+    ></script>
+    <script is:inline>
+      window.dataLayer = window.dataLayer || [];
+      function gtag(){dataLayer.push(arguments);}
+      gtag('js', new Date());
+    </script>
     <title>{title}</title>
     <meta name="description" content={description} />
     <link rel="canonical" href={canonicalUrl} />

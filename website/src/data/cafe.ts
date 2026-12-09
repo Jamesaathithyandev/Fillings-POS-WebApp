@@ -7,15 +7,15 @@ export const CAFE = {
   description:
     'Fillings Cafe in Cheran Ma Nagar, Coimbatore (near SITRA, Nehru Nagar & Coimbatore International Airport). Open 9 AM – 11 PM daily for Veg & Non-Veg grills, burgers, wraps, pasta, shakes & fresh juices.',
   address: {
-    street: 'No 61/1, 61/2, Sesi Avenue West, Church Road, Cheran Ma Nagar',
+    street: '61/1, 61/2, Sesi Avenue West, Church Road',
     locality: 'Cheran Ma Nagar',
     city: 'Coimbatore',
     region: 'Tamil Nadu',
     postalCode: '641035',
-    displayPostal: '641 035',
+    displayPostal: '641035',
     country: 'IN',
     fullFormatted:
-      'No 61/1, 61/2, Sesi Avenue West, Church Road, Cheran Ma Nagar, Coimbatore - 641 035',
+      '61/1, 61/2, Sesi Avenue West, Church Road, Coimbatore, Tamil Nadu 641035',
   },
   landmarks: ['SITRA', 'Nehru Nagar', 'Coimbatore International Airport'],
   phoneRaw: '08220088119',
@@ -164,7 +164,7 @@ export const CAFE_FAQS: FaqItem[] = [
   {
     question: 'Where is Fillings Cafe located in Coimbatore?',
     answer:
-      'We are located at No 61/1, 61/2, Sesi Avenue West, Church Road, Cheran Ma Nagar, Coimbatore - 641 035—conveniently close to SITRA, Nehru Nagar, and Coimbatore International Airport.',
+      'We are located at 61/1, 61/2, Sesi Avenue West, Church Road, Coimbatore, Tamil Nadu 641035—in Cheran Ma Nagar near SITRA, Nehru Nagar, and Coimbatore International Airport.',
   },
   {
     question: 'What are Fillings Cafe opening hours?',
