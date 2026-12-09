@@ -1,12 +1,13 @@
 'use client';
 
+import Link from 'next/link';
 import { PagedItems } from './WorkspaceUI';
+import DeliveryTabs, { deliveryCellPill } from './DeliveryTabs';
 
 import { useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import AppShell, { formatInr } from '@/components/AppShell';
 import type {
-  DeliveryCellStatus,
   DeliveryDailyRecord,
   DeliveryEntryStatus,
   DeliveryPlatform,
@@ -17,23 +18,6 @@ function defaultSourceLabel(platform: DeliveryPlatform): string {
   return platform === 'zomato'
     ? 'Zomato Business Reports · Total sales'
     : 'Swiggy Partner · Total sales';
-}
-
-function cellPill(status: DeliveryCellStatus): { label: string; className: string } {
-  switch (status) {
-    case 'recorded':
-      return { label: 'Recorded', className: 'status-pill pill-ok' };
-    case 'confirmed_zero':
-      return { label: 'Confirmed ₹0', className: 'status-pill pill-warn' };
-    case 'closed':
-      return { label: 'Closed', className: 'status-pill pill-muted' };
-    case 'missing':
-      return { label: 'Missing', className: 'status-pill pill-danger' };
-    case 'inactive':
-      return { label: 'Inactive', className: 'status-pill pill-muted' };
-    case 'before_start':
-      return { label: 'Before start', className: 'status-pill pill-muted' };
-  }
 }
 
 export default function DeliveryClient({ initialData }: { initialData: DeliveryWorkspacePayload }) {
@@ -197,6 +181,8 @@ export default function DeliveryClient({ initialData }: { initialData: DeliveryW
       {errorMsg && <div role="alert" className="alert-banner danger">{errorMsg}</div>}
       {statusMsg && <div role="status" className="alert-banner ok">{statusMsg}</div>}
 
+      <DeliveryTabs active="overview" />
+
       <section className="panel" aria-label="Platform activation and start dates">
         <div className="panel-header">
           <div>
@@ -233,7 +219,12 @@ export default function DeliveryClient({ initialData }: { initialData: DeliveryW
                 />
                 <div>
                   <strong>{p.label}</strong>
-                  <div className="field-hint">Start date: {p.startDate}</div>
+                  <div className="field-hint">
+                    Start date: {p.startDate} ·{' '}
+                    <Link href={p.platform === 'zomato' ? '/delivery/zomato' : '/delivery/swiggy'}>
+                      Open {p.label} page
+                    </Link>
+                  </div>
                 </div>
               </div>
               <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
@@ -375,8 +366,8 @@ export default function DeliveryClient({ initialData }: { initialData: DeliveryW
               </thead>
               <PagedItems table columns={3} filter="Search delivery coverage">
                 {data.matrix.map((row) => {
-                  const zPill = cellPill(row.zomato.cellStatus);
-                  const sPill = cellPill(row.swiggy.cellStatus);
+                  const zPill = deliveryCellPill(row.zomato.cellStatus);
+                  const sPill = deliveryCellPill(row.swiggy.cellStatus);
                   return (
                     <tr key={row.businessDate}>
                       <td><strong>{row.businessDate}</strong></td>

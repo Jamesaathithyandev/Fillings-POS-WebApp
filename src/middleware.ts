@@ -29,6 +29,8 @@ export async function middleware(request: NextRequest) {
     pathname.startsWith('/_next/') ||
     pathname.startsWith('/design/') ||
     pathname === '/icon.png' ||
+    pathname === '/icon.svg' ||
+    pathname === '/apple-icon.png' ||
     pathname === '/favicon.ico'
   ) {
     return attachNoIndexIfInternalHost(NextResponse.next(), host);

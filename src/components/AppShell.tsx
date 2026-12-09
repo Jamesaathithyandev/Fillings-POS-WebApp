@@ -96,7 +96,9 @@ export default function AppShell({
               <div className="nav-group-label">{group}</div>
               <ul className="nav-list">
                 {items.map((item) => {
-                  const isCurrent = item.href === activePath;
+                  const isCurrent =
+                    item.href === activePath ||
+                    (item.href === '/delivery' && activePath.startsWith('/delivery/'));
                   return (
                     <li key={item.href}>
                       <Link
