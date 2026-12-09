@@ -27,14 +27,48 @@ export default function ReportsClient({ initialData }: { initialData: ReportsPay
 
   const exportUrl = `/api/reports/export.csv?from=${encodeURIComponent(fromDate)}&to=${encodeURIComponent(toDate)}&channel=${encodeURIComponent(channel)}`;
   const p = data.profitEstimate;
+  const rs = data.rangeSummary;
+  const lt = data.lifetimeSummary;
+  const todayIst = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Kolkata',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date());
+  const monthStartIst = `${todayIst.slice(0, 7)}-01`;
 
   return (
     <AppShell
       activePath="/reports"
       title="Reports & Operating Profit"
-      subtitle="Daily sales register, CSV spreadsheet export, and estimated monthly operating profit"
+      subtitle="Daily sales register, Cash/UPI totals, CSV spreadsheet export, and estimated monthly operating profit"
       controls={
         <>
+          {data.earliestBusinessDate && (
+            <button
+              type="button"
+              className="btn-secondary"
+              onClick={() => {
+                const start = data.earliestBusinessDate!;
+                setFromDate(start);
+                setToDate(todayIst);
+                refresh(start, todayIst, channel);
+              }}
+            >
+              All-time ({data.earliestBusinessDate} → Today)
+            </button>
+          )}
+          <button
+            type="button"
+            className="btn-secondary"
+            onClick={() => {
+              setFromDate(monthStartIst);
+              setToDate(todayIst);
+              refresh(monthStartIst, todayIst, channel);
+            }}
+          >
+            This month
+          </button>
           <div className="control-group">
             <label htmlFor="rep-from">From</label>
             <input id="rep-from" type="date" value={fromDate} onChange={(e) => { setFromDate(e.target.value); refresh(e.target.value, toDate, channel); }} />
@@ -58,24 +92,77 @@ export default function ReportsClient({ initialData }: { initialData: ReportsPay
     >
       {data.note && <div className="alert-banner info">{data.note}</div>}
 
+      {lt && lt.totalRecordedPaise > 0 && (
+        <section className="panel" style={{ marginBottom: 14 }}>
+          <div className="panel-header" style={{ marginBottom: 10 }}>
+            <div>
+              <h2 className="panel-title">All-Time Lifetime Sales</h2>
+              <p className="panel-sub">
+                {lt.firstDate ?? '—'} → {lt.lastDate ?? '—'} · Walk-in Cash + UPI + Recorded Delivery
+              </p>
+            </div>
+            {fromDate !== lt.firstDate && lt.firstDate && (
+              <button
+                type="button"
+                className="link-btn"
+                onClick={() => {
+                  const start = lt.firstDate!;
+                  setFromDate(start);
+                  setToDate(todayIst);
+                  refresh(start, todayIst, channel);
+                }}
+              >
+                Load all {lt.walkInOrders} orders in register →
+              </button>
+            )}
+          </div>
+          <section className="kpi-grid" style={{ marginBottom: 0 }}>
+            <div className="kpi-card hero-amber">
+              <div className="kpi-label"><span>Lifetime Total Sales</span></div>
+              <div className="kpi-value">{formatInr(lt.totalRecordedPaise)}</div>
+              <div className="kpi-sub">{lt.walkInOrders} walk-in bills</div>
+            </div>
+            <div className="kpi-card">
+              <div className="kpi-label"><span>Lifetime Cash</span></div>
+              <div className="kpi-value">{formatInr(lt.walkInCashPaise)}</div>
+              <div className="kpi-sub">{lt.walkInCashOrders} cash bills</div>
+            </div>
+            <div className="kpi-card">
+              <div className="kpi-label"><span>Lifetime UPI</span></div>
+              <div className="kpi-value">{formatInr(lt.walkInUpiPaise)}</div>
+              <div className="kpi-sub">{lt.walkInUpiOrders} UPI bills</div>
+            </div>
+            <div className="kpi-card">
+              <div className="kpi-label"><span>Swiggy &amp; Zomato</span></div>
+              <div className="kpi-value">{formatInr(lt.reportedDeliverySalesPaise)}</div>
+              <div className="kpi-sub">Zomato {formatInr(lt.zomatoReportedPaise)} · Swiggy {formatInr(lt.swiggyReportedPaise)}</div>
+            </div>
+          </section>
+        </section>
+      )}
+
       <section className="kpi-grid">
         <div className="kpi-card">
-          <div className="kpi-label"><span>Walk-in Net Sales</span></div>
-          <div className="kpi-value">{formatInr(p.walkInNetSalesPaise)}</div>
-          <div className="kpi-sub">After full refunds</div>
+          <div className="kpi-label"><span>Range Walk-in Net</span></div>
+          <div className="kpi-value">{formatInr(rs ? rs.walkInNetSalesPaise : p.walkInNetSalesPaise)}</div>
+          <div className="kpi-sub">{rs ? `${rs.walkInOrders} bills (${fromDate} → ${toDate})` : 'After full refunds'}</div>
         </div>
         <div className="kpi-card">
-          <div className="kpi-label"><span>Reported Delivery</span></div>
-          <div className="kpi-value">{formatInr(p.reportedDeliverySalesPaise)}</div>
+          <div className="kpi-label"><span>Range Cash vs UPI</span></div>
+          <div className="kpi-value" style={{ fontSize: '1.15rem' }}>
+            {rs ? `${formatInr(rs.walkInCashPaise)} / ${formatInr(rs.walkInUpiPaise)}` : '—'}
+          </div>
+          <div className="kpi-sub">
+            {rs ? `Cash (${rs.walkInCashOrders}) · UPI (${rs.walkInUpiOrders})` : 'Cash & UPI tender split'}
+          </div>
+        </div>
+        <div className="kpi-card">
+          <div className="kpi-label"><span>Range Delivery</span></div>
+          <div className="kpi-value">{formatInr(rs ? rs.reportedDeliverySalesPaise : p.reportedDeliverySalesPaise)}</div>
           <div className="kpi-sub">Zomato &amp; Swiggy reported</div>
         </div>
-        <div className="kpi-card">
-          <div className="kpi-label"><span>Total Operating Costs</span></div>
-          <div className="kpi-value">{formatInr(p.cogsPaise + p.adSpendPaise + p.otherOperatingExpensesPaise)}</div>
-          <div className="kpi-sub">COGS, ad spend &amp; expenses</div>
-        </div>
         <div className="kpi-card hero-amber">
-          <div className="kpi-label"><span>Estimated Operating Profit</span></div>
+          <div className="kpi-label"><span>Month Operating Profit ({p.month})</span></div>
           <div className="kpi-value">{formatInr(p.estimatedOperatingProfitPaise)}</div>
           <div className="kpi-sub">{p.operatingMarginPct !== null ? `${p.operatingMarginPct}% operating margin` : 'Margin unavailable'}</div>
         </div>
@@ -106,27 +193,33 @@ export default function ReportsClient({ initialData }: { initialData: ReportsPay
       </section>
 
       <section className="panel">
-        <div className="panel-header"><h2 className="panel-title">Daily Sales Register</h2></div>
+        <div className="panel-header">
+          <h2 className="panel-title">Daily Sales Register ({data.dailyRows.length} days)</h2>
+        </div>
         {data.dailyRows.length === 0 ? (
           <div className="empty-box">No sales records in this date range.</div>
         ) : (
-          <section className="table-wrapper" tabIndex={0}  aria-label="Daily sales register">
+          <section className="table-wrapper" tabIndex={0} aria-label="Daily sales register">
             <table className="data-table">
               <thead>
                 <tr>
                   <th>Date</th>
+                  <th className="num">Cash</th>
+                  <th className="num">UPI</th>
                   <th className="num">Walk-in Net</th>
                   <th className="num">Orders</th>
                   <th className="num">Refunds</th>
-                  <th className="num">Zomato (Reported)</th>
-                  <th className="num">Swiggy (Reported)</th>
+                  <th className="num">Zomato</th>
+                  <th className="num">Swiggy</th>
                   <th className="num">Total Recorded</th>
                 </tr>
               </thead>
-              <PagedItems table columns={7} filter="Search daily sales">
+              <PagedItems table columns={9} filter="Search daily sales">
                 {data.dailyRows.map((r) => (
                   <tr key={r.businessDate}>
                     <td><strong>{r.businessDate}</strong></td>
+                    <td className="num">{formatInr(r.walkInCashPaise)}</td>
+                    <td className="num">{formatInr(r.walkInUpiPaise)}</td>
                     <td className="num">{formatInr(r.walkInNetSalesPaise)}</td>
                     <td className="num">{r.walkInOrders}</td>
                     <td className="num">{formatInr(r.walkInRefundsPaise)}</td>

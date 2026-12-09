@@ -199,7 +199,7 @@ export function HourChart({ data, hours }: { data: DashboardPayload; hours: Peak
 }
 
 export function MixChart({ data }: { data: DashboardPayload }) {
-  const [view, setView] = useState('Channels');
+  const [view, setView] = useState(data.cashUpiSplit.status === 'available' ? 'Payments' : 'Channels');
   const payments = view === 'Payments';
   const tender = data.cashUpiSplit;
   const rows = payments

@@ -5,12 +5,30 @@ import type { ChannelFilter } from '../dashboard/types';
 export interface DailyReportRow {
   businessDate: string;
   walkInNetSalesPaise: number;
+  walkInCashPaise: number;
+  walkInUpiPaise: number;
   walkInOrders: number;
   walkInRefundsPaise: number;
   zomatoReportedPaise: number;
   zomatoOrders: number | null;
   swiggyReportedPaise: number;
   swiggyOrders: number | null;
+  totalRecordedPaise: number;
+}
+
+export interface SalesChannelPeriodSummary {
+  firstDate: string | null;
+  lastDate: string | null;
+  walkInNetSalesPaise: number;
+  walkInOrders: number;
+  walkInCashPaise: number;
+  walkInCashOrders: number;
+  walkInUpiPaise: number;
+  walkInUpiOrders: number;
+  walkInRefundsPaise: number;
+  reportedDeliverySalesPaise: number;
+  swiggyReportedPaise: number;
+  zomatoReportedPaise: number;
   totalRecordedPaise: number;
 }
 
@@ -35,6 +53,9 @@ export interface ReportsPayload {
   fromDate: string;
   toDate: string;
   channel: ChannelFilter;
+  earliestBusinessDate?: string | null;
+  rangeSummary?: SalesChannelPeriodSummary;
+  lifetimeSummary?: SalesChannelPeriodSummary;
   dailyRows: DailyReportRow[];
   profitEstimate: OperatingProfitEstimate;
   note?: string;
@@ -155,6 +176,8 @@ export async function getReportsData(
       row = {
         businessDate: dt,
         walkInNetSalesPaise: 0,
+        walkInCashPaise: 0,
+        walkInUpiPaise: 0,
         walkInOrders: 0,
         walkInRefundsPaise: 0,
         zomatoReportedPaise: 0,
@@ -168,16 +191,27 @@ export async function getReportsData(
     return row;
   };
 
+  let rangeCashOrders = 0;
+  let rangeUpiOrders = 0;
+
   if (hasSales && (channel === 'all' || channel === 'walk_in')) {
     const sRes = await pool.query<{
       dt: string;
       net_paise: string;
+      cash_paise: string;
+      cash_orders: string;
+      upi_paise: string;
+      upi_orders: string;
       orders: string;
       refund_paise: string;
     }>(
       `SELECT
          to_char(b.business_date, 'YYYY-MM-DD') AS dt,
          COALESCE(SUM(CASE WHEN b.status = 'paid' THEN b.total_paise ELSE 0 END), 0)::bigint AS net_paise,
+         COALESCE(SUM(CASE WHEN b.status = 'paid' AND b.payment_tender = 'cash' THEN b.total_paise ELSE 0 END), 0)::bigint AS cash_paise,
+         COUNT(*) FILTER (WHERE b.status = 'paid' AND b.payment_tender = 'cash')::bigint AS cash_orders,
+         COALESCE(SUM(CASE WHEN b.status = 'paid' AND b.payment_tender = 'upi' THEN b.total_paise ELSE 0 END), 0)::bigint AS upi_paise,
+         COUNT(*) FILTER (WHERE b.status = 'paid' AND b.payment_tender = 'upi')::bigint AS upi_orders,
          COUNT(*) FILTER (WHERE b.status = 'paid')::bigint AS orders,
          COALESCE(SUM(r.refund_amount_paise), 0)::bigint AS refund_paise
        FROM sales_bills b
@@ -189,8 +223,12 @@ export async function getReportsData(
     for (const r of sRes.rows) {
       const day = ensureDay(r.dt);
       day.walkInNetSalesPaise = Number(r.net_paise);
+      day.walkInCashPaise = Number(r.cash_paise);
+      day.walkInUpiPaise = Number(r.upi_paise);
       day.walkInOrders = Number(r.orders);
       day.walkInRefundsPaise = Number(r.refund_paise);
+      rangeCashOrders += Number(r.cash_orders);
+      rangeUpiOrders += Number(r.upi_orders);
     }
   }
 
@@ -304,11 +342,123 @@ export async function getReportsData(
     hasDeliverySales: deliveryMonthPaise > 0,
   });
 
+  const rangeSummary: SalesChannelPeriodSummary = {
+    firstDate: dailyRows.length > 0 ? dailyRows[dailyRows.length - 1].businessDate : null,
+    lastDate: dailyRows.length > 0 ? dailyRows[0].businessDate : null,
+    walkInNetSalesPaise: dailyRows.reduce((s, r) => s + r.walkInNetSalesPaise, 0),
+    walkInOrders: dailyRows.reduce((s, r) => s + r.walkInOrders, 0),
+    walkInCashPaise: dailyRows.reduce((s, r) => s + r.walkInCashPaise, 0),
+    walkInCashOrders: rangeCashOrders,
+    walkInUpiPaise: dailyRows.reduce((s, r) => s + r.walkInUpiPaise, 0),
+    walkInUpiOrders: rangeUpiOrders,
+    walkInRefundsPaise: dailyRows.reduce((s, r) => s + r.walkInRefundsPaise, 0),
+    reportedDeliverySalesPaise: dailyRows.reduce((s, r) => s + r.zomatoReportedPaise + r.swiggyReportedPaise, 0),
+    swiggyReportedPaise: dailyRows.reduce((s, r) => s + r.swiggyReportedPaise, 0),
+    zomatoReportedPaise: dailyRows.reduce((s, r) => s + r.zomatoReportedPaise, 0),
+    totalRecordedPaise: dailyRows.reduce((s, r) => s + r.totalRecordedPaise, 0),
+  };
+
+  let earliestBusinessDate: string | null = null;
+  let ltFirst: string | null = null;
+  let ltLast: string | null = null;
+  let ltWalkInNet = 0;
+  let ltWalkInOrders = 0;
+  let ltCash = 0;
+  let ltCashOrders = 0;
+  let ltUpi = 0;
+  let ltUpiOrders = 0;
+  let ltRefunds = 0;
+  let ltZomato = 0;
+  let ltSwiggy = 0;
+
+  if (hasSales && (channel === 'all' || channel === 'walk_in')) {
+    const ltSales = await pool.query<{
+      min_dt: string | null;
+      max_dt: string | null;
+      net_paise: string;
+      orders: string;
+      cash_paise: string;
+      cash_orders: string;
+      upi_paise: string;
+      upi_orders: string;
+      refund_paise: string;
+    }>(
+      `SELECT
+         to_char(MIN(b.business_date), 'YYYY-MM-DD') AS min_dt,
+         to_char(MAX(b.business_date), 'YYYY-MM-DD') AS max_dt,
+         COALESCE(SUM(CASE WHEN b.status = 'paid' THEN b.total_paise ELSE 0 END), 0)::bigint AS net_paise,
+         COUNT(*) FILTER (WHERE b.status = 'paid')::bigint AS orders,
+         COALESCE(SUM(CASE WHEN b.status = 'paid' AND b.payment_tender = 'cash' THEN b.total_paise ELSE 0 END), 0)::bigint AS cash_paise,
+         COUNT(*) FILTER (WHERE b.status = 'paid' AND b.payment_tender = 'cash')::bigint AS cash_orders,
+         COALESCE(SUM(CASE WHEN b.status = 'paid' AND b.payment_tender = 'upi' THEN b.total_paise ELSE 0 END), 0)::bigint AS upi_paise,
+         COUNT(*) FILTER (WHERE b.status = 'paid' AND b.payment_tender = 'upi')::bigint AS upi_orders,
+         COALESCE(SUM(r.refund_amount_paise), 0)::bigint AS refund_paise
+       FROM sales_bills b
+       LEFT JOIN sales_refunds r ON r.bill_id = b.id`,
+    );
+    const s = ltSales.rows[0];
+    if (s) {
+      ltFirst = s.min_dt;
+      ltLast = s.max_dt;
+      ltWalkInNet = Number(s.net_paise);
+      ltWalkInOrders = Number(s.orders);
+      ltCash = Number(s.cash_paise);
+      ltCashOrders = Number(s.cash_orders);
+      ltUpi = Number(s.upi_paise);
+      ltUpiOrders = Number(s.upi_orders);
+      ltRefunds = Number(s.refund_paise);
+    }
+  }
+
+  if (hasDelivery && (channel === 'all' || channel === 'zomato' || channel === 'swiggy')) {
+    const ltDel = await pool.query<{
+      min_dt: string | null;
+      max_dt: string | null;
+      zomato_paise: string;
+      swiggy_paise: string;
+    }>(
+      `SELECT
+         to_char(MIN(business_date), 'YYYY-MM-DD') AS min_dt,
+         to_char(MAX(business_date), 'YYYY-MM-DD') AS max_dt,
+         COALESCE(SUM(CASE WHEN platform = 'zomato' THEN reported_sales_paise ELSE 0 END), 0)::bigint AS zomato_paise,
+         COALESCE(SUM(CASE WHEN platform = 'swiggy' THEN reported_sales_paise ELSE 0 END), 0)::bigint AS swiggy_paise
+       FROM delivery_daily_reports
+       WHERE status = 'recorded'`,
+    );
+    const d = ltDel.rows[0];
+    if (d) {
+      if (d.min_dt && (!ltFirst || d.min_dt < ltFirst)) ltFirst = d.min_dt;
+      if (d.max_dt && (!ltLast || d.max_dt > ltLast)) ltLast = d.max_dt;
+      if (channel === 'all' || channel === 'zomato') ltZomato = Number(d.zomato_paise);
+      if (channel === 'all' || channel === 'swiggy') ltSwiggy = Number(d.swiggy_paise);
+    }
+  }
+
+  earliestBusinessDate = ltFirst;
+  const lifetimeSummary: SalesChannelPeriodSummary = {
+    firstDate: ltFirst,
+    lastDate: ltLast,
+    walkInNetSalesPaise: ltWalkInNet,
+    walkInOrders: ltWalkInOrders,
+    walkInCashPaise: ltCash,
+    walkInCashOrders: ltCashOrders,
+    walkInUpiPaise: ltUpi,
+    walkInUpiOrders: ltUpiOrders,
+    walkInRefundsPaise: ltRefunds,
+    reportedDeliverySalesPaise: ltZomato + ltSwiggy,
+    swiggyReportedPaise: ltSwiggy,
+    zomatoReportedPaise: ltZomato,
+    totalRecordedPaise: ltWalkInNet + ltZomato + ltSwiggy,
+  };
+
   return {
     databaseStatus: 'connected',
     fromDate,
     toDate,
     channel,
+    earliestBusinessDate,
+    rangeSummary,
+    lifetimeSummary,
     dailyRows,
     profitEstimate,
   };
@@ -318,6 +468,8 @@ export function buildReportsCsv(payload: ReportsPayload): string {
   const header = [
     'Business Date (IST)',
     'Walk-in Net Sales (INR)',
+    'Walk-in Cash (INR)',
+    'Walk-in UPI (INR)',
     'Walk-in Orders',
     'Walk-in Refunds (INR)',
     'Zomato Reported Sales (INR)',
@@ -332,6 +484,8 @@ export function buildReportsCsv(payload: ReportsPayload): string {
       [
         r.businessDate,
         (r.walkInNetSalesPaise / 100).toFixed(2),
+        (r.walkInCashPaise / 100).toFixed(2),
+        (r.walkInUpiPaise / 100).toFixed(2),
         r.walkInOrders,
         (r.walkInRefundsPaise / 100).toFixed(2),
         (r.zomatoReportedPaise / 100).toFixed(2),

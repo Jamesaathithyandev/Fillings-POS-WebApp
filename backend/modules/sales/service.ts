@@ -165,61 +165,63 @@ function computeRequestHash(input: CheckoutInput, businessDate: string): string 
   return createHash('sha256').update(JSON.stringify(canonical)).digest('hex');
 }
 
-export async function loadBillById(pool: Pool, billId: string): Promise<SalesBillView | null> {
-  const [hasLoyalty, hasV2, hasCustomers, hasStage5, hasStage6] = await Promise.all([
+export async function loadBillsByIds(pool: Pool, billIds: string[]): Promise<SalesBillView[]> {
+  if (billIds.length === 0) return [];
+  const isSingle = billIds.length === 1;
+  const billWhere = isSingle ? 'WHERE b.id = $1' : 'WHERE b.id = ANY($1::text[])';
+  const childWhere = isSingle ? 'WHERE bill_id = $1' : 'WHERE bill_id = ANY($1::text[])';
+  const queryParam: unknown[] = isSingle ? [billIds[0]] : [billIds];
+
+  const [hasLoyalty, hasV2, hasCustomers, hasStage5] = await Promise.all([
     tableExists(pool, 'loyalty_ledger'),
     tableExists(pool, 'sales_held_orders'),
     tableExists(pool, 'customers'),
     hasStage5SalesColumns(pool),
-    hasStage6SalesColumns(pool),
   ]);
 
-  const billRes = await pool.query<{
-    id: string;
-    bill_number: string;
-    business_date: string;
-    channel: 'walk_in';
-    customer_id: string | null;
-    customer_name: string | null;
-    customer_phone: string | null;
-    order_type?: OrderType;
-    subtotal_paise?: string | null;
-    discount_type?: DiscountType;
-    discount_input?: string;
-    discount_paise?: string;
-    packaging_charge_paise?: string;
-    payment_tender: PaymentTender;
-    cash_received_paise: string | null;
-    change_paise: string | null;
-    loyalty_points_redeemed?: number;
-    loyalty_discount_paise?: string;
-    order_source?: 'counter' | 'qr';
-    regular_subtotal_paise?: string | null;
-    guest_insight?: GuestInsightAttribution | null;
-    approved_customer_discount?: ApprovedCustomerDiscount | null;
-    total_paise: string;
-    status: BillStatus;
-    paid_at: string;
-  }>(
-    `SELECT b.id, b.bill_number, to_char(b.business_date, 'YYYY-MM-DD') AS business_date,
-            b.channel, b.customer_id,
-            ${hasCustomers ? 'c.name AS customer_name, c.phone_display AS customer_phone,' : 'NULL::text AS customer_name, NULL::text AS customer_phone,'}
-            ${hasV2 ? 'b.order_type, b.subtotal_paise, b.discount_type, b.discount_input, b.discount_paise, b.packaging_charge_paise,' : ''}
-            ${hasLoyalty ? 'b.loyalty_points_redeemed, b.loyalty_discount_paise,' : ''}
-            ${hasStage5 ? 'b.order_source, b.regular_subtotal_paise, b.guest_insight, b.approved_customer_discount,' : ''}
-            b.payment_tender, b.cash_received_paise, b.change_paise, b.total_paise, b.status, b.paid_at
-     FROM sales_bills b
-     ${hasCustomers ? 'LEFT JOIN customers c ON c.id = b.customer_id' : ''}
-     WHERE b.id = $1`,
-    [billId],
-  );
-
-  const b = billRes.rows[0];
-  if (!b) return null;
-
-  const [itemsRes, refundRes] = await Promise.all([
+  const [billsRes, itemsRes, refundsRes] = await Promise.all([
     pool.query<{
       id: string;
+      bill_number: string;
+      business_date: string;
+      channel: 'walk_in';
+      customer_id: string | null;
+      customer_name: string | null;
+      customer_phone: string | null;
+      order_type?: OrderType;
+      subtotal_paise?: string | null;
+      discount_type?: DiscountType;
+      discount_input?: string;
+      discount_paise?: string;
+      packaging_charge_paise?: string;
+      payment_tender: PaymentTender;
+      cash_received_paise: string | null;
+      change_paise: string | null;
+      loyalty_points_redeemed?: number;
+      loyalty_discount_paise?: string;
+      order_source?: 'counter' | 'qr';
+      regular_subtotal_paise?: string | null;
+      guest_insight?: GuestInsightAttribution | null;
+      approved_customer_discount?: ApprovedCustomerDiscount | null;
+      total_paise: string;
+      status: BillStatus;
+      paid_at: string;
+    }>(
+      `SELECT b.id, b.bill_number, to_char(b.business_date, 'YYYY-MM-DD') AS business_date,
+              b.channel, b.customer_id,
+              ${hasCustomers ? 'c.name AS customer_name, c.phone_display AS customer_phone,' : 'NULL::text AS customer_name, NULL::text AS customer_phone,'}
+              ${hasV2 ? 'b.order_type, b.subtotal_paise, b.discount_type, b.discount_input, b.discount_paise, b.packaging_charge_paise,' : ''}
+              ${hasLoyalty ? 'b.loyalty_points_redeemed, b.loyalty_discount_paise,' : ''}
+              ${hasStage5 ? 'b.order_source, b.regular_subtotal_paise, b.guest_insight, b.approved_customer_discount,' : ''}
+              b.payment_tender, b.cash_received_paise, b.change_paise, b.total_paise, b.status, b.paid_at
+       FROM sales_bills b
+       ${hasCustomers ? 'LEFT JOIN customers c ON c.id = b.customer_id' : ''}
+       ${billWhere}`,
+      queryParam,
+    ),
+    pool.query<{
+      id: string;
+      bill_id: string;
       menu_item_id: string;
       size_id: string | null;
       item_name: string;
@@ -232,10 +234,10 @@ export async function loadBillById(pool: Pool, billId: string): Promise<SalesBil
       regular_unit_price_paise?: string | null;
       line_total_paise: string;
     }>(
-      `SELECT id, menu_item_id, size_id, item_name, size_label, addon_snapshot,
+      `SELECT id, bill_id, menu_item_id, size_id, item_name, size_label, addon_snapshot,
               combo_snapshot, ${hasV2 ? 'prep_note,' : ''} ${hasStage5 ? 'regular_unit_price_paise,' : ''} quantity, unit_price_paise, line_total_paise
-       FROM sales_bill_items WHERE bill_id = $1 ORDER BY id ASC`,
-      [billId],
+       FROM sales_bill_items ${childWhere} ORDER BY id ASC`,
+      queryParam,
     ),
     pool.query<{
       id: string;
@@ -247,76 +249,91 @@ export async function loadBillById(pool: Pool, billId: string): Promise<SalesBil
       refunded_at: string;
     }>(
       `SELECT id, bill_id, refund_amount_paise, refund_tender, reason, upi_confirmed, refunded_at
-       FROM sales_refunds WHERE bill_id = $1`,
-      [billId],
+       FROM sales_refunds ${childWhere}`,
+      queryParam,
     ),
   ]);
 
-  const refundRow = refundRes.rows[0];
-  const refund: SalesRefundView | null = refundRow
-    ? {
-        id: refundRow.id,
-        billId: refundRow.bill_id,
-        refundAmountPaise: Number(refundRow.refund_amount_paise),
-        refundTender: refundRow.refund_tender,
-        reason: refundRow.reason,
-        upiConfirmed: refundRow.upi_confirmed,
-        refundedAt: refundRow.refunded_at,
-      }
-    : null;
+  const itemsByBill = new Map<string, SalesBillItemView[]>();
+  for (const row of itemsRes.rows) {
+    const list = itemsByBill.get(row.bill_id) ?? [];
+    list.push({
+      id: row.id,
+      menuItemId: row.menu_item_id,
+      sizeId: row.size_id,
+      itemName: row.item_name,
+      sizeLabel: row.size_label,
+      addons: Array.isArray(row.addon_snapshot) ? row.addon_snapshot : [],
+      comboComponents: Array.isArray(row.combo_snapshot) ? row.combo_snapshot : [],
+      prepNote: row.prep_note ?? '',
+      quantity: row.quantity,
+      unitPricePaise: Number(row.unit_price_paise),
+      regularUnitPricePaise:
+        row.regular_unit_price_paise !== null && row.regular_unit_price_paise !== undefined
+          ? Number(row.regular_unit_price_paise)
+          : undefined,
+      lineTotalPaise: Number(row.line_total_paise),
+    });
+    itemsByBill.set(row.bill_id, list);
+  }
 
-  const items: SalesBillItemView[] = itemsRes.rows.map((row) => ({
-    id: row.id,
-    menuItemId: row.menu_item_id,
-    sizeId: row.size_id,
-    itemName: row.item_name,
-    sizeLabel: row.size_label,
-    addons: Array.isArray(row.addon_snapshot) ? row.addon_snapshot : [],
-    comboComponents: Array.isArray(row.combo_snapshot) ? row.combo_snapshot : [],
-    prepNote: row.prep_note ?? '',
-    quantity: row.quantity,
-    unitPricePaise: Number(row.unit_price_paise),
-    regularUnitPricePaise:
-      row.regular_unit_price_paise !== null && row.regular_unit_price_paise !== undefined
-        ? Number(row.regular_unit_price_paise)
-        : undefined,
-    lineTotalPaise: Number(row.line_total_paise),
-  }));
+  const refundByBill = new Map<string, SalesRefundView>();
+  for (const r of refundsRes.rows) {
+    refundByBill.set(r.bill_id, {
+      id: r.id,
+      billId: r.bill_id,
+      refundAmountPaise: Number(r.refund_amount_paise),
+      refundTender: r.refund_tender,
+      reason: r.reason,
+      upiConfirmed: r.upi_confirmed,
+      refundedAt: r.refunded_at,
+    });
+  }
 
-  const itemsSum = items.reduce((s, i) => s + i.lineTotalPaise, 0);
+  const billMap = new Map<string, SalesBillView>();
+  for (const b of billsRes.rows) {
+    const items = itemsByBill.get(b.id) ?? [];
+    const itemsSum = items.reduce((s, i) => s + i.lineTotalPaise, 0);
+    billMap.set(b.id, {
+      id: b.id,
+      billNumber: b.bill_number,
+      businessDate: b.business_date,
+      channel: 'walk_in',
+      customerId: b.customer_id,
+      customerName: b.customer_name,
+      customerPhone: b.customer_phone,
+      orderType: b.order_type ?? 'dine_in',
+      subtotalPaise: b.subtotal_paise !== null && b.subtotal_paise !== undefined ? Number(b.subtotal_paise) : itemsSum,
+      discountType: b.discount_type ?? 'flat',
+      discountInput: b.discount_input !== undefined ? Number(b.discount_input) : 0,
+      discountPaise: b.discount_paise !== undefined ? Number(b.discount_paise) : 0,
+      packagingChargePaise: b.packaging_charge_paise !== undefined ? Number(b.packaging_charge_paise) : 0,
+      paymentTender: b.payment_tender,
+      cashReceivedPaise: b.cash_received_paise !== null ? Number(b.cash_received_paise) : null,
+      changePaise: b.change_paise !== null ? Number(b.change_paise) : null,
+      loyaltyPointsRedeemed: b.loyalty_points_redeemed ?? 0,
+      loyaltyDiscountPaise: b.loyalty_discount_paise !== undefined ? Number(b.loyalty_discount_paise) : 0,
+      orderSource: b.order_source ?? 'counter',
+      regularSubtotalPaise:
+        b.regular_subtotal_paise !== null && b.regular_subtotal_paise !== undefined
+          ? Number(b.regular_subtotal_paise)
+          : undefined,
+      guestInsight: b.guest_insight ?? null,
+      approvedCustomerDiscount: b.approved_customer_discount ?? null,
+      totalPaise: Number(b.total_paise),
+      status: b.status,
+      paidAt: b.paid_at,
+      items,
+      refund: refundByBill.get(b.id) ?? null,
+    });
+  }
 
-  return {
-    id: b.id,
-    billNumber: b.bill_number,
-    businessDate: b.business_date,
-    channel: 'walk_in',
-    customerId: b.customer_id,
-    customerName: b.customer_name,
-    customerPhone: b.customer_phone,
-    orderType: b.order_type ?? 'dine_in',
-    subtotalPaise: b.subtotal_paise !== null && b.subtotal_paise !== undefined ? Number(b.subtotal_paise) : itemsSum,
-    discountType: b.discount_type ?? 'flat',
-    discountInput: b.discount_input !== undefined ? Number(b.discount_input) : 0,
-    discountPaise: b.discount_paise !== undefined ? Number(b.discount_paise) : 0,
-    packagingChargePaise: b.packaging_charge_paise !== undefined ? Number(b.packaging_charge_paise) : 0,
-    paymentTender: b.payment_tender,
-    cashReceivedPaise: b.cash_received_paise !== null ? Number(b.cash_received_paise) : null,
-    changePaise: b.change_paise !== null ? Number(b.change_paise) : null,
-    loyaltyPointsRedeemed: b.loyalty_points_redeemed ?? 0,
-    loyaltyDiscountPaise: b.loyalty_discount_paise !== undefined ? Number(b.loyalty_discount_paise) : 0,
-    orderSource: b.order_source ?? 'counter',
-    regularSubtotalPaise:
-      b.regular_subtotal_paise !== null && b.regular_subtotal_paise !== undefined
-        ? Number(b.regular_subtotal_paise)
-        : undefined,
-    guestInsight: b.guest_insight ?? null,
-    approvedCustomerDiscount: b.approved_customer_discount ?? null,
-    totalPaise: Number(b.total_paise),
-    status: b.status,
-    paidAt: b.paid_at,
-    items,
-    refund,
-  };
+  return billIds.map((id) => billMap.get(id)).filter((b): b is SalesBillView => Boolean(b));
+}
+
+export async function loadBillById(pool: Pool, billId: string): Promise<SalesBillView | null> {
+  const list = await loadBillsByIds(pool, [billId]);
+  return list[0] ?? null;
 }
 
 export async function getSalesWorkspace(
@@ -392,11 +409,10 @@ export async function getSalesWorkspace(
   ]);
 
   const stage5MigrationApplied = qrDiscountState.migrationApplied;
-  const bills: SalesBillView[] = [];
-  for (const row of billsRes.rows) {
-    const loaded = await loadBillById(pool, row.id);
-    if (loaded) bills.push(loaded);
-  }
+  const bills = await loadBillsByIds(
+    pool,
+    billsRes.rows.map((row) => row.id),
+  );
 
   let heldOrders: HeldOrderView[] = [];
   if (v2MigrationApplied) {
@@ -529,29 +545,27 @@ export async function searchBillHistory(
            WHERE LOWER(b.bill_number) LIKE $1 OR LOWER(b.id) LIKE $1
               OR (c.id IS NOT NULL AND (LOWER(c.name) LIKE $1 OR ($2 <> '' AND c.phone_normalized LIKE $3)))
            ORDER BY b.paid_at DESC
-           LIMIT 50`
+           LIMIT 200`
         : `SELECT id FROM sales_bills
            WHERE LOWER(bill_number) LIKE $1 OR LOWER(id) LIKE $1
            ORDER BY paid_at DESC
-           LIMIT 50`,
+           LIMIT 200`,
       hasCustomers ? [`%${q.toLowerCase()}%`, digits, `%${digits}%`] : [`%${q.toLowerCase()}%`],
     );
   } else if (options.allDates) {
-    idsRes = await pool.query<{id:string}>('SELECT id FROM sales_bills ORDER BY paid_at DESC LIMIT 50');
+    idsRes = await pool.query<{id:string}>('SELECT id FROM sales_bills ORDER BY paid_at DESC LIMIT 500');
   } else {
     const dt = options.businessDate || getTodayIstDate();
     idsRes = await pool.query<{ id: string }>(
-      `SELECT id FROM sales_bills WHERE business_date = $1 ORDER BY paid_at DESC LIMIT 50`,
+      `SELECT id FROM sales_bills WHERE business_date = $1 ORDER BY paid_at DESC LIMIT 100`,
       [dt],
     );
   }
 
-  const out: SalesBillView[] = [];
-  for (const r of idsRes.rows) {
-    const loaded = await loadBillById(pool, r.id);
-    if (loaded) out.push(loaded);
-  }
-  return out;
+  return loadBillsByIds(
+    pool,
+    idsRes.rows.map((r) => r.id),
+  );
 }
 
 export async function createPaidBill(

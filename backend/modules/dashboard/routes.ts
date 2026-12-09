@@ -8,11 +8,10 @@ export function createDashboardRouter(): Router {
   const router = Router();
 
   router.get('/', requireOwner, async (request, response) => {
-    const modeParam = typeof request.query.mode === 'string' ? request.query.mode : 'live';
     const dateParam = typeof request.query.date === 'string' ? request.query.date : undefined;
     const channelParam = typeof request.query.channel === 'string' ? request.query.channel : 'all';
 
-    const mode: DataMode = modeParam === 'preview' ? 'preview' : 'live';
+    const mode: DataMode = 'live';
     const channel: ChannelFilter =
       channelParam === 'walk_in' || channelParam === 'swiggy' || channelParam === 'zomato'
         ? channelParam

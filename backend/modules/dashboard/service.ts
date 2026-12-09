@@ -5,7 +5,6 @@ import {
   tableExists,
   type StorageUsageSummary,
 } from '../../database';
-import { getPreviewDashboard } from './preview';
 import { resolveDeliveryCellStatus } from '../delivery/service';
 import { getGrowthWorkspace } from '../growth/service';
 import { getReportsData } from '../reports/service';
@@ -98,15 +97,10 @@ export async function getDashboardData(
     channel?: ChannelFilter;
   },
 ): Promise<DashboardPayload> {
-  const mode: DataMode = options.mode === 'preview' ? 'preview' : 'live';
   const channel: ChannelFilter =
     options.channel === 'walk_in' || options.channel === 'swiggy' || options.channel === 'zomato'
       ? options.channel
       : 'all';
-
-  if (mode === 'preview') {
-    return getPreviewDashboard(options.businessDate || '2026-12-04', channel);
-  }
 
   const todayIst = getTodayIstDate();
   const businessDate = options.businessDate || todayIst;
@@ -194,9 +188,21 @@ export async function getDashboardData(
   let peakBuckets: PeakHourBucket[] = [];
   let rankedItems: ItemRankingRow[] = [];
   let itemPairs: ItemPairRow[] = [];
+  let availableDateRows: string[] = [businessDate];
+  let ltFirst: string | null = null;
+  let ltLast: string | null = null;
+  let ltWalkInNetPaise = 0;
+  let ltWalkInOrders = 0;
+  let ltCashPaise = 0;
+  let ltCashOrders = 0;
+  let ltUpiPaise = 0;
+  let ltUpiOrders = 0;
+  let ltPeakBuckets: PeakHourBucket[] = [];
+  let ltRankedItems: ItemRankingRow[] = [];
+  let ltItemPairs: ItemPairRow[] = [];
 
   if (hasSales) {
-    const [dayAgg, mtdAgg, prevAgg, statusRes, peakRes, itemRes, pairRes] = await Promise.all([
+    const [dayAgg, mtdAgg, prevAgg, statusRes, peakRes, itemRes, pairRes, ltAggRes, ltDatesRes, ltPeakRes, ltItemRes, ltPairRes] = await Promise.all([
       pool.query<{
         net_paise: string;
         orders: string;
@@ -282,6 +288,77 @@ export async function getDashboardData(
          LIMIT 5`,
         [businessDate],
       ),
+      pool.query<{
+        min_dt: string | null;
+        max_dt: string | null;
+        net_paise: string;
+        orders: string;
+        cash_paise: string;
+        cash_orders: string;
+        upi_paise: string;
+        upi_orders: string;
+      }>(
+        `SELECT
+           to_char(MIN(business_date), 'YYYY-MM-DD') AS min_dt,
+           to_char(MAX(business_date), 'YYYY-MM-DD') AS max_dt,
+           COALESCE(SUM(total_paise), 0)::bigint AS net_paise,
+           COUNT(*)::bigint AS orders,
+           COALESCE(SUM(CASE WHEN payment_tender = 'cash' THEN total_paise ELSE 0 END), 0)::bigint AS cash_paise,
+           COUNT(*) FILTER (WHERE payment_tender = 'cash')::bigint AS cash_orders,
+           COALESCE(SUM(CASE WHEN payment_tender = 'upi' THEN total_paise ELSE 0 END), 0)::bigint AS upi_paise,
+           COUNT(*) FILTER (WHERE payment_tender = 'upi')::bigint AS upi_orders
+         FROM sales_bills
+         WHERE status = 'paid'`,
+      ),
+      pool.query<{ dt: string }>(
+        `SELECT DISTINCT to_char(business_date, 'YYYY-MM-DD') AS dt
+         FROM sales_bills
+         ORDER BY dt DESC
+         LIMIT 90`,
+      ),
+      pool.query<{ hr: number; orders: string; net_paise: string }>(
+        `SELECT
+           EXTRACT(HOUR FROM paid_at AT TIME ZONE 'Asia/Kolkata')::int AS hr,
+           COUNT(*)::bigint AS orders,
+           COALESCE(SUM(total_paise), 0)::bigint AS net_paise
+         FROM sales_bills
+         WHERE status = 'paid'
+         GROUP BY hr
+         ORDER BY hr ASC`,
+      ),
+      pool.query<{
+        menu_item_id: string;
+        item_name: string;
+        units: string;
+        orders: string;
+        net_paise: string;
+      }>(
+        `SELECT
+           i.menu_item_id,
+           MAX(i.item_name) AS item_name,
+           SUM(i.quantity)::bigint AS units,
+           COUNT(DISTINCT b.id)::bigint AS orders,
+           SUM(i.line_total_paise)::bigint AS net_paise
+         FROM sales_bill_items i
+         JOIN sales_bills b ON b.id = i.bill_id
+         WHERE b.status = 'paid'
+         GROUP BY i.menu_item_id
+         ORDER BY units DESC, orders DESC, item_name ASC
+         LIMIT 60`,
+      ),
+      pool.query<{ a_name: string; b_name: string; co_orders: string }>(
+        `SELECT
+           LEAST(a.item_name, b.item_name) AS a_name,
+           GREATEST(a.item_name, b.item_name) AS b_name,
+           COUNT(DISTINCT a.bill_id)::bigint AS co_orders
+         FROM sales_bill_items a
+         JOIN sales_bill_items b ON a.bill_id = b.bill_id AND a.menu_item_id < b.menu_item_id
+         JOIN sales_bills sb ON sb.id = a.bill_id
+         WHERE sb.status = 'paid'
+         GROUP BY a_name, b_name
+         ORDER BY co_orders DESC
+         LIMIT 5`,
+      ),
     ]);
 
     walkInStatusRow = statusRes.rows[0]?.status ?? null;
@@ -336,6 +413,41 @@ export async function getDashboardData(
       pairLabel: `${r.a_name} + ${r.b_name}`,
       coOrders: Number(r.co_orders),
     }));
+
+    const ltRow = ltAggRes.rows[0];
+    if (ltRow) {
+      ltFirst = ltRow.min_dt;
+      ltLast = ltRow.max_dt;
+      ltWalkInNetPaise = Number(ltRow.net_paise);
+      ltWalkInOrders = Number(ltRow.orders);
+      ltCashPaise = Number(ltRow.cash_paise);
+      ltCashOrders = Number(ltRow.cash_orders);
+      ltUpiPaise = Number(ltRow.upi_paise);
+      ltUpiOrders = Number(ltRow.upi_orders);
+    }
+    const setDates = new Set<string>([businessDate, ...ltDatesRes.rows.map((d) => d.dt)]);
+    availableDateRows = Array.from(setDates).sort((a, b) => (a < b ? 1 : -1));
+    ltPeakBuckets = ltPeakRes.rows.map((r) => ({
+      hourLabel: `${String(r.hr).padStart(2, '0')}:00`,
+      orders: Number(r.orders),
+      netSalesPaise: Number(r.net_paise),
+    }));
+    ltRankedItems = ltItemRes.rows.map((r) => ({
+      itemId: r.menu_item_id,
+      name: r.item_name,
+      category: 'Walk-in',
+      units: Number(r.units),
+      orders: Number(r.orders),
+      netSalesPaise: Number(r.net_paise),
+      estimatedMarginPaise: null,
+      estimatedMarginPct: null,
+      marginStatus: 'cost_missing',
+      soldOutTime: null,
+    }));
+    ltItemPairs = ltPairRes.rows.map((r) => ({
+      pairLabel: `${r.a_name} + ${r.b_name}`,
+      coOrders: Number(r.co_orders),
+    }));
   }
 
   // 2. Delivery manual daily reports (Zomato enabled by default, Swiggy inactive by default)
@@ -357,8 +469,15 @@ export async function getDashboardData(
   ]);
   const deliveryMissingAttention: AttentionItem[] = [];
 
+  const deliveryLifetime = new Map<'zomato' | 'swiggy', { salesPaise: number; orders: number }>([
+    ['zomato', { salesPaise: 0, orders: 0 }],
+    ['swiggy', { salesPaise: 0, orders: 0 }],
+  ]);
+  let ltDelMinDate: string | null = null;
+  let ltDelMaxDate: string | null = null;
+
   if (hasDelivery) {
-    const [platRes, dayDelRes, mtdDelRes] = await Promise.all([
+    const [platRes, dayDelRes, mtdDelRes, ltDelRes] = await Promise.all([
       pool.query<{ platform: 'zomato' | 'swiggy'; is_active: boolean; start_date: string }>(
         `SELECT platform, is_active, to_char(start_date, 'YYYY-MM-DD') AS start_date FROM delivery_platform_settings`,
       ),
@@ -383,7 +502,32 @@ export async function getDashboardData(
          FROM delivery_daily_reports WHERE business_date >= $1 AND business_date <= $2`,
         [monthStart, businessDate],
       ),
+      pool.query<{
+        platform: 'zomato' | 'swiggy';
+        sales_paise: string;
+        orders: string;
+        min_dt: string | null;
+        max_dt: string | null;
+      }>(
+        `SELECT platform,
+                COALESCE(SUM(reported_sales_paise), 0)::bigint AS sales_paise,
+                COALESCE(SUM(order_count), 0)::bigint AS orders,
+                to_char(MIN(business_date), 'YYYY-MM-DD') AS min_dt,
+                to_char(MAX(business_date), 'YYYY-MM-DD') AS max_dt
+         FROM delivery_daily_reports
+         WHERE status = 'recorded'
+         GROUP BY platform`,
+      ),
     ]);
+
+    for (const row of ltDelRes.rows) {
+      deliveryLifetime.set(row.platform, {
+        salesPaise: Number(row.sales_paise),
+        orders: Number(row.orders),
+      });
+      if (row.min_dt && (!ltDelMinDate || row.min_dt < ltDelMinDate)) ltDelMinDate = row.min_dt;
+      if (row.max_dt && (!ltDelMaxDate || row.max_dt > ltDelMaxDate)) ltDelMaxDate = row.max_dt;
+    }
 
     for (const p of platRes.rows) {
       platformSettings.set(p.platform, { isActive: p.is_active, startDate: p.start_date });
@@ -811,14 +955,44 @@ export async function getDashboardData(
           platforms: [],
         };
 
+  const ltZomato = channel === 'all' || channel === 'zomato' ? deliveryLifetime.get('zomato')! : { salesPaise: 0, orders: 0 };
+  const ltSwiggy = channel === 'all' || channel === 'swiggy' ? deliveryLifetime.get('swiggy')! : { salesPaise: 0, orders: 0 };
+  const ltScopedWalkInNet = channel === 'all' || channel === 'walk_in' ? ltWalkInNetPaise : 0;
+  const ltScopedWalkInOrders = channel === 'all' || channel === 'walk_in' ? ltWalkInOrders : 0;
+  const ltScopedTotalNet = ltScopedWalkInNet + ltZomato.salesPaise + ltSwiggy.salesPaise;
+  const ltScopedOrders = ltScopedWalkInOrders + ltZomato.orders + ltSwiggy.orders;
+  const ltScopedFirst = [ltFirst, ltDelMinDate].filter((x): x is string => Boolean(x)).sort()[0] ?? null;
+  const ltScopedLast = [ltLast, ltDelMaxDate].filter((x): x is string => Boolean(x)).sort().reverse()[0] ?? null;
+
   return {
     mode: 'live',
     businessDate,
-    availableDates: [businessDate],
+    availableDates: availableDateRows,
     channel,
     dayStatus,
     databaseStatus: 'connected',
     storage,
+    lifetime: {
+      firstDate: ltScopedFirst,
+      lastDate: ltScopedLast,
+      totalNetSalesPaise: ltScopedTotalNet,
+      totalOrders: ltScopedOrders,
+      avgBillPaise: ltScopedOrders > 0 ? Math.round(ltScopedTotalNet / ltScopedOrders) : null,
+      walkInNetSalesPaise: ltScopedWalkInNet,
+      walkInOrders: ltScopedWalkInOrders,
+      cashPaise: channel === 'all' || channel === 'walk_in' ? ltCashPaise : 0,
+      cashOrders: channel === 'all' || channel === 'walk_in' ? ltCashOrders : 0,
+      upiPaise: channel === 'all' || channel === 'walk_in' ? ltUpiPaise : 0,
+      upiOrders: channel === 'all' || channel === 'walk_in' ? ltUpiOrders : 0,
+      reportedDeliveryPaise: ltZomato.salesPaise + ltSwiggy.salesPaise,
+      swiggyPaise: ltSwiggy.salesPaise,
+      swiggyOrders: ltSwiggy.orders,
+      zomatoPaise: ltZomato.salesPaise,
+      zomatoOrders: ltZomato.orders,
+      peakHours: channel === 'all' || channel === 'walk_in' ? ltPeakBuckets : [],
+      items: channel === 'all' || channel === 'walk_in' ? ltRankedItems : [],
+      itemPairs: channel === 'all' || channel === 'walk_in' ? ltItemPairs : [],
+    },
     coverage: {
       status: coverageStatus,
       headline: coverageHeadline,

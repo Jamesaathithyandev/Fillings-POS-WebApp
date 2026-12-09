@@ -2,12 +2,12 @@
 
 import { DashboardIntro, ProductImage, PagedItems, Icon } from './WorkspaceUI';
 
-import { HourChart, MixChart, SalesSpark, chartHours } from './DashboardCharts';
+import { HourChart, MixChart, chartHours } from './DashboardCharts';
 import './dashboard.css';
 import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import AppShell, { formatInr } from '@/components/AppShell';
-import type { ChannelFilter, DashboardPayload, DataMode, DayStatus } from '@/backend/modules/dashboard/types';
+import type { ChannelFilter, DashboardPayload, DayStatus } from '@/backend/modules/dashboard/types';
 
 type DetailView = 'today' | 'items' | 'walkins' | 'monthly' | 'growth' | 'attention' | null;
 
@@ -29,20 +29,24 @@ function dayStatusBadge(status: DayStatus): { label: string; className: string }
 export default function DashboardClient({ initialData }: { initialData: DashboardPayload }) {
   const router = useRouter();
   const [data, setData] = useState<DashboardPayload>(initialData);
-  const [mode, setMode] = useState<DataMode>(initialData.mode);
   const [businessDate, setBusinessDate] = useState<string>(initialData.businessDate);
   const [channel, setChannel] = useState<ChannelFilter>(initialData.channel);
   const [detail, setDetail] = useState<DetailView>(null);
+  const [viewScope, setViewScope] = useState<'day' | 'all_time'>(
+    !initialData.kpis.todayOrders && Boolean(initialData.lifetime?.totalOrders)
+      ? 'all_time'
+      : 'day',
+  );
   const [loading, setLoading] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const dialogRef = useRef<HTMLDialogElement | null>(null);
 
-  async function loadDashboard(nextMode: DataMode, nextDate: string, nextChannel: ChannelFilter) {
+  async function loadDashboard(nextDate: string, nextChannel: ChannelFilter) {
     setLoading(true);
     setErrorMsg(null);
     try {
       const params = new URLSearchParams({
-        mode: nextMode,
+        mode: 'live',
         ...(nextDate ? { date: nextDate } : {}),
         channel: nextChannel,
       });
@@ -54,7 +58,6 @@ export default function DashboardClient({ initialData }: { initialData: Dashboar
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const json = (await res.json()) as DashboardPayload;
       setData(json);
-      setMode(json.mode);
       setChannel(json.channel);
       setBusinessDate(json.businessDate);
     } catch {
@@ -74,98 +77,172 @@ export default function DashboardClient({ initialData }: { initialData: Dashboar
     }
   }, [detail]);
 
-  function handleModeChange(nextMode: DataMode) {
-    const nextDate = nextMode === 'preview' ? initialData.businessDate : '';
-
-    loadDashboard(nextMode, nextDate, channel);
-  }
-
   function handleDateChange(nextDate: string) {
-    loadDashboard(mode, nextDate, channel);
+    loadDashboard(nextDate, channel);
   }
 
   function handleChannelChange(nextChannel: ChannelFilter) {
-    loadDashboard(mode, businessDate, nextChannel);
+    loadDashboard(businessDate, nextChannel);
   }
 
+  const isAllTime = viewScope === 'all_time' && Boolean(data.lifetime);
+  const lt = data.lifetime;
+  const effectiveData: DashboardPayload =
+    isAllTime && lt
+      ? {
+          ...data,
+          coverage: {
+            status: lt.totalOrders > 0 ? 'available' : 'unavailable',
+            headline: `All-time recorded sales (${lt.firstDate ?? '—'} → ${lt.lastDate ?? '—'})`,
+            missingChannels: [],
+            channels: [
+              {
+                channel: 'walk_in',
+                label: 'Walk-in',
+                status: lt.walkInOrders > 0 ? 'recorded' : 'confirmed_zero',
+                missingDays: 0,
+                netSalesPaise: lt.walkInNetSalesPaise,
+                orders: lt.walkInOrders,
+              },
+              {
+                channel: 'swiggy',
+                label: 'Swiggy',
+                status: (lt.swiggyOrders ?? 0) > 0 ? 'recorded' : 'inactive',
+                missingDays: 0,
+                netSalesPaise: lt.swiggyPaise,
+                orders: lt.swiggyOrders,
+              },
+              {
+                channel: 'zomato',
+                label: 'Zomato',
+                status: (lt.zomatoOrders ?? 0) > 0 ? 'recorded' : 'inactive',
+                missingDays: 0,
+                netSalesPaise: lt.zomatoPaise,
+                orders: lt.zomatoOrders,
+              },
+            ],
+          },
+          cashUpiSplit:
+            data.channel === 'swiggy' || data.channel === 'zomato' || lt.walkInOrders === 0
+              ? {
+                  status: 'unavailable',
+                  cashPaise: null,
+                  upiPaise: null,
+                  note: 'Cash/UPI tender split applies to recorded walk-in bills.',
+                }
+              : {
+                  status: 'available',
+                  cashPaise: lt.cashPaise,
+                  upiPaise: lt.upiPaise,
+                  note: `All-time walk-in Cash (${lt.cashOrders} bills) vs UPI (${lt.upiOrders} bills).`,
+                },
+          peakHours: {
+            status: lt.peakHours.length > 0 ? 'available' : 'unavailable',
+            buckets: lt.peakHours,
+            note: 'All-time paid walk-in orders grouped by hour in IST.',
+          },
+          items: {
+            ...data.items,
+            status: lt.items.length > 0 ? 'available' : 'unavailable',
+            note:
+              lt.items.length > 0
+                ? 'All-time item ranking from paid walk-in bills.'
+                : 'No itemised walk-in bills recorded yet.',
+            top: lt.items.slice(0, 5),
+            all: lt.items,
+            pairs: lt.itemPairs,
+          },
+        }
+      : data;
+
   const statusInfo = dayStatusBadge(data.dayStatus);
-  const hours = chartHours(data);
+  const hours = chartHours(effectiveData);
   const k = data.kpis;
-  const metrics = [
-    {
-      label: 'Orders',
-      value: k.todayOrders ?? '—',
-      note: k.ordersNote ?? `${k.mtdOrders ?? '—'} orders this month`,
-      path: 'M5 4h14v17l-4-2-3 2-3-2-4 2z M9 9h6M9 13h4',
-      detail: 'today',
-    },
-    {
-      label: 'Average bill',
-      value: formatInr(k.todayAvgBillPaise),
-      note: k.avgBillNote ?? `${formatInr(k.mtdAvgBillPaise)} monthly average`,
-      path: 'M5 5h14M5 10h14M8 5c9 0 9 10 0 10l6 6',
-      detail: 'today',
-    },
-    {
-      label: 'Month-to-date sales',
-      value: formatInr(k.mtdNetSalesPaise),
-      note: k.mtdMomNote,
-      path: 'M4 4v16h16M8 15l4-5 3 2 5-6',
-      detail: 'monthly',
-    },
-    {
-      label: 'Operating margin',
-      value:
-        data.monthlyPerformance.operatingMarginPct == null
-          ? '—'
-          : data.monthlyPerformance.operatingMarginPct + '%',
-      note:
-        data.monthlyPerformance.status === 'unavailable'
-          ? 'Monthly estimate unavailable'
-          : `${formatInr(data.monthlyPerformance.operatingProfitPaise)} estimated monthly profit`,
-      path: 'M20 13a8 8 0 1 1-9-9v9z M14 3v7h7a7 7 0 0 0-7-7z',
-      detail: 'monthly',
-    },
-  ] as const;
+  const heroSalesPaise = isAllTime && lt ? lt.totalNetSalesPaise : k.todayNetSalesPaise;
+  const metrics = isAllTime && lt
+    ? ([
+        {
+          label: 'All-time orders',
+          value: lt.totalOrders,
+          note: `Today (${data.businessDate}): ${k.todayOrders ?? 0} orders`,
+          path: 'M5 4h14v17l-4-2-3 2-3-2-4 2z M9 9h6M9 13h4',
+          detail: 'today',
+        },
+        {
+          label: 'Average bill',
+          value: formatInr(lt.avgBillPaise),
+          note: `${formatInr(k.mtdAvgBillPaise)} this month`,
+          path: 'M5 5h14M5 10h14M8 5c9 0 9 10 0 10l6 6',
+          detail: 'today',
+        },
+        {
+          label: 'Lifetime Cash',
+          value: formatInr(lt.cashPaise),
+          note: `${lt.cashOrders} cash bills`,
+          path: 'M4 7h16v10H4z M12 10a2 2 0 1 0 0 4 2 2 0 0 0 0-4z',
+          detail: 'today',
+        },
+        {
+          label: 'Lifetime UPI',
+          value: formatInr(lt.upiPaise),
+          note: `${lt.upiOrders} UPI bills · Swiggy/Zomato ${formatInr(lt.reportedDeliveryPaise)}`,
+          path: 'M4 4v16h16M8 15l4-5 3 2 5-6',
+          detail: 'today',
+        },
+      ] as const)
+    : ([
+        {
+          label: 'Orders',
+          value: k.todayOrders ?? '—',
+          note: k.ordersNote ?? `${k.mtdOrders ?? '—'} orders this month`,
+          path: 'M5 4h14v17l-4-2-3 2-3-2-4 2z M9 9h6M9 13h4',
+          detail: 'today',
+        },
+        {
+          label: 'Average bill',
+          value: formatInr(k.todayAvgBillPaise),
+          note: k.avgBillNote ?? `${formatInr(k.mtdAvgBillPaise)} monthly average`,
+          path: 'M5 5h14M5 10h14M8 5c9 0 9 10 0 10l6 6',
+          detail: 'today',
+        },
+        {
+          label: 'Month-to-date sales',
+          value: formatInr(k.mtdNetSalesPaise),
+          note: k.mtdMomNote,
+          path: 'M4 4v16h16M8 15l4-5 3 2 5-6',
+          detail: 'monthly',
+        },
+        {
+          label: 'Operating margin',
+          value:
+            data.monthlyPerformance.operatingMarginPct == null
+              ? '—'
+              : data.monthlyPerformance.operatingMarginPct + '%',
+          note:
+            data.monthlyPerformance.status === 'unavailable'
+              ? 'Monthly estimate unavailable'
+              : `${formatInr(data.monthlyPerformance.operatingProfitPaise)} estimated monthly profit`,
+          path: 'M20 13a8 8 0 1 1-9-9v9z M14 3v7h7a7 7 0 0 0-7-7z',
+          detail: 'monthly',
+        },
+      ] as const);
 
   return (
     <AppShell
       activePath="/"
       title="Owner Dashboard"
-      subtitle={`Business date: ${data.businessDate} · ${data.mode === 'preview' ? 'Sample data · read-only' : 'Live cafe metrics'}`}
+      subtitle={`Business date: ${data.businessDate} · Live cafe metrics`}
       controls={
         <>
           <div className="control-group">
             <label htmlFor="dash-date">Date</label>
-            {data.mode === 'preview' ? (
-              <select
-                id="dash-date"
-                disabled={loading}
-                value={businessDate}
-                onChange={(e) => handleDateChange(e.target.value)}
-              >
-                {data.availableDates.map((d) => (
-                  <option key={d} value={d}>
-                    {d}
-                    {d === '2026-12-04'
-                      ? ' (Partial)'
-                      : d === '2026-12-02'
-                        ? ' (Zomato ₹0)'
-                        : d === '2026-12-01'
-                          ? ' (Closed)'
-                          : ''}
-                  </option>
-                ))}
-              </select>
-            ) : (
-              <input
-                id="dash-date"
-                disabled={loading}
-                type="date"
-                value={businessDate}
-                onChange={(e) => handleDateChange(e.target.value)}
-              />
-            )}
+            <input
+              id="dash-date"
+              disabled={loading}
+              type="date"
+              value={businessDate}
+              onChange={(e) => handleDateChange(e.target.value)}
+            />
           </div>
 
           <div className="control-group">
@@ -183,24 +260,26 @@ export default function DashboardClient({ initialData }: { initialData: Dashboar
             </select>
           </div>
 
-          <fieldset disabled={loading} className="mode-toggle" aria-label="Data view mode">
-            <button
-              type="button"
-              className={`mode-btn${mode === 'live' ? ' active' : ''}`}
-              aria-pressed={mode === 'live'}
-              onClick={() => handleModeChange('live')}
-            >
-              Live
-            </button>
-            <button
-              type="button"
-              className={`mode-btn${mode === 'preview' ? ' preview-active' : ''}`}
-              aria-pressed={mode === 'preview'}
-              onClick={() => handleModeChange('preview')}
-            >
-              Sample
-            </button>
-          </fieldset>
+          {lt && lt.totalOrders > 0 && (
+            <fieldset disabled={loading} className="mode-toggle" aria-label="Sales summary scope">
+              <button
+                type="button"
+                className={`mode-btn${viewScope === 'all_time' ? ' active' : ''}`}
+                aria-pressed={viewScope === 'all_time'}
+                onClick={() => setViewScope('all_time')}
+              >
+                All-time
+              </button>
+              <button
+                type="button"
+                className={`mode-btn${viewScope === 'day' ? ' active' : ''}`}
+                aria-pressed={viewScope === 'day'}
+                onClick={() => setViewScope('day')}
+              >
+                Selected day
+              </button>
+            </fieldset>
+          )}
         </>
       }
     >
@@ -215,23 +294,24 @@ export default function DashboardClient({ initialData }: { initialData: Dashboar
           <DashboardIntro />
           <button type="button" className="net-card" onClick={() => setDetail('today')}>
             <span>
-              Net sales{' '}
+              {isAllTime ? 'Lifetime net sales' : 'Net sales'}{' '}
               <b>
-                {mode === 'preview' ? 'Sample' : 'Live'}
-                {data.coverage.status === 'partial' ? ' · Partial' : ''} ↗
+                {isAllTime ? 'All-time · Live' : 'Live'}
+                {!isAllTime && data.coverage.status === 'partial' ? ' · Partial' : ''} ↗
               </b>
             </span>
-            <strong>{formatInr(k.todayNetSalesPaise)}</strong>
-            {data.mode === 'preview' && <SalesSpark hours={hours} />}
+            <strong>{formatInr(heroSalesPaise)}</strong>
             <small>
-              {mode === 'preview' && data.channel !== 'all' ? data.coverage.headline : k.todaySameWeekdayNote}
+              {isAllTime && lt
+                ? `${lt.firstDate ?? '—'} → ${lt.lastDate ?? '—'} · Cash ${formatInr(lt.cashPaise)} · UPI ${formatInr(lt.upiPaise)}`
+                : k.todaySameWeekdayNote}
             </small>
           </button>
         </div>
         <div className="analytics-heading">
           <h2>Sales overview</h2>
-          <span className={statusInfo.className}>{statusInfo.label}</span>
-          <span role="status">{loading ? 'Refreshing…' : data.coverage.headline}</span>
+          <span className={statusInfo.className}>{isAllTime ? `All-time (${lt?.totalOrders ?? 0} bills)` : statusInfo.label}</span>
+          <span role="status">{loading ? 'Refreshing…' : effectiveData.coverage.headline}</span>
           <button type="button" className="row-link" onClick={() => setDetail('today')}>
             Channel details ↗
           </button>
@@ -254,32 +334,26 @@ export default function DashboardClient({ initialData }: { initialData: Dashboar
           ))}
         </section>
         <div className="analytics-pair">
-          <HourChart key={data.mode + data.businessDate + data.channel} data={data} hours={hours} />
-          <MixChart data={data} />
+          <HourChart key={(isAllTime ? 'all_time' : effectiveData.businessDate) + effectiveData.channel} data={effectiveData} hours={hours} />
+          <MixChart key={(isAllTime ? 'all_time' : effectiveData.businessDate) + effectiveData.channel + effectiveData.cashUpiSplit.status} data={effectiveData} />
         </div>
-        {mode === 'preview' && (
-          <div className="analytics-heading">
-            <h2>Cafe snapshots</h2>
-            <span>Fixed sample rankings, notices and financial estimates across all channels</span>
-          </div>
-        )}
         <div className="rank-pair">
           <section className="panel">
             <div className="panel-header">
               <div>
                 <h2 className="panel-title">Best sellers</h2>
                 <p className="panel-sub">
-                  {mode === 'preview' ? 'Sample menu ranking' : 'Walk-in items'} · ranked by units sold
+                  {isAllTime ? 'All-time walk-in items' : 'Walk-in items'} · ranked by units sold
                 </p>
               </div>
               <button type="button" className="link-btn" onClick={() => setDetail('items')}>
                 View all
               </button>
             </div>
-            {!data.items.top.length ? (
-              <div className="empty-box">{data.items.note}</div>
+            {!effectiveData.items.top.length ? (
+              <div className="empty-box">{effectiveData.items.note}</div>
             ) : (
-              data.items.top.map((item) => (
+              effectiveData.items.top.map((item) => (
                 <button
                   key={item.itemId}
                   type="button"
@@ -293,7 +367,7 @@ export default function DashboardClient({ initialData }: { initialData: Dashboar
                       <i
                         style={{
                           width:
-                            (100 * item.units) / Math.max(1, ...data.items.top.map((i) => i.units)) + '%',
+                            (100 * item.units) / Math.max(1, ...effectiveData.items.top.map((i) => i.units)) + '%',
                         }}
                       />
                     </span>
@@ -507,7 +581,7 @@ export default function DashboardClient({ initialData }: { initialData: Dashboar
         <div className="dialog-body">
           {detail === 'today' && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-              <p style={{ margin: 0, fontSize: '0.88rem' }}>{data.coverage.headline}</p>
+              <p style={{ margin: 0, fontSize: '0.88rem' }}>{effectiveData.coverage.headline}</p>
               <section className="table-wrapper" tabIndex={0} aria-label="Channel breakdown">
                 <table className="data-table">
                   <thead>
@@ -519,7 +593,7 @@ export default function DashboardClient({ initialData }: { initialData: Dashboar
                     </tr>
                   </thead>
                   <tbody>
-                    {data.coverage.channels.map((c) => (
+                    {effectiveData.coverage.channels.map((c) => (
                       <tr key={c.channel}>
                         <td>{c.label}</td>
                         <td>{c.status.replace('_', ' ')}</td>
@@ -530,17 +604,17 @@ export default function DashboardClient({ initialData }: { initialData: Dashboar
                   </tbody>
                 </table>
               </section>
-              <div className="empty-box">{data.cashUpiSplit.note}</div>
+              <div className="empty-box">{effectiveData.cashUpiSplit.note}</div>
             </div>
           )}
 
           {detail === 'items' && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
               <p style={{ margin: 0, fontSize: '0.84rem', color: 'var(--ink-muted)' }}>
-                {data.items.rankingRuleNote} {data.items.note}
+                {effectiveData.items.rankingRuleNote} {effectiveData.items.note}
               </p>
-              {data.items.all.length === 0 ? (
-                <div className="empty-box">{data.items.note}</div>
+              {effectiveData.items.all.length === 0 ? (
+                <div className="empty-box">{effectiveData.items.note}</div>
               ) : (
                 <>
                   <section className="table-wrapper" tabIndex={0} aria-label="Full item rankings">
@@ -556,7 +630,7 @@ export default function DashboardClient({ initialData }: { initialData: Dashboar
                         </tr>
                       </thead>
                       <PagedItems table columns={6} filter="Search items">
-                        {data.items.all.map((item) => (
+                        {effectiveData.items.all.map((item) => (
                           <tr key={item.itemId}>
                             <td>{item.name}</td>
                             <td className="num">{item.units}</td>
@@ -575,7 +649,7 @@ export default function DashboardClient({ initialData }: { initialData: Dashboar
                   </section>
                   <div>
                     <h2 style={{ fontSize: '0.92rem', margin: '8px 0 6px' }}>Common Item Pairs</h2>
-                    {data.items.pairs.map((p) => (
+                    {effectiveData.items.pairs.map((p) => (
                       <div key={p.pairLabel} className="metric-row">
                         <span>{p.pairLabel}</span>
                         <strong>{p.coOrders} co-orders</strong>

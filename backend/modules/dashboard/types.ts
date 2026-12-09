@@ -59,12 +59,35 @@ export interface ItemPairRow {
   coOrders: number;
 }
 
+export interface DashboardLifetimeSummary {
+  firstDate: string | null;
+  lastDate: string | null;
+  totalNetSalesPaise: number;
+  totalOrders: number;
+  avgBillPaise: number | null;
+  walkInNetSalesPaise: number;
+  walkInOrders: number;
+  cashPaise: number;
+  cashOrders: number;
+  upiPaise: number;
+  upiOrders: number;
+  reportedDeliveryPaise: number;
+  swiggyPaise: number;
+  swiggyOrders: number | null;
+  zomatoPaise: number;
+  zomatoOrders: number | null;
+  peakHours: PeakHourBucket[];
+  items: ItemRankingRow[];
+  itemPairs: ItemPairRow[];
+}
+
 export interface DashboardPayload {
   mode: DataMode;
   businessDate: string;
   availableDates: string[];
   channel: ChannelFilter;
   dayStatus: DayStatus;
+  lifetime?: DashboardLifetimeSummary;
   coverage: {
     status: DataAvailability;
     headline: string;

@@ -1,7 +1,7 @@
 'use client';
 
 import './counter.css';
-import { KitchenTicket, sampleWorkspace } from './CounterTickets';
+import { KitchenTicket } from './CounterTickets';
 import { usePackaging } from './PackagingSettings';
 import QrOrderInsightsCard from './QrOrderInsightsCard';
 import { CategoryIcon, ProductImage, SearchBar, PagedItems, navigateTabs } from './WorkspaceUI';
@@ -65,40 +65,38 @@ function normalize10Digits(raw: string): string {
 
 export default function SalesClient({
   initialData,
+  initialHistoryBills,
   initialTab = 'new',
   initialOpenOrderId,
 }: {
   initialData: SalesWorkspacePayload;
+  initialHistoryBills?: SalesBillView[];
   initialTab?: CounterTab;
   initialOpenOrderId?: string;
 }) {
-  const [sample, setSample] = useState(
-    !initialData.menuItems.length && !initialData.heldOrders.length && !initialData.bills.length,
-  );
   return (
     <Counter
-      key={String(sample)}
-      sample={sample}
+      sample={false}
+      initialHistoryBills={initialHistoryBills}
       initialTab={initialTab}
       initialOpenOrderId={initialOpenOrderId}
-      switchMode={() => setSample(!sample)}
-      initialData={sample ? sampleWorkspace(initialData) : initialData}
+      initialData={initialData}
     />
   );
 }
 
 function Counter({
   initialData,
-  sample,
+  initialHistoryBills,
+  sample = false,
   initialTab = 'new',
   initialOpenOrderId,
-  switchMode,
 }: {
   initialData: SalesWorkspacePayload;
-  sample: boolean;
+  initialHistoryBills?: SalesBillView[];
+  sample?: boolean;
   initialTab?: CounterTab;
   initialOpenOrderId?: string;
-  switchMode: () => void;
 }) {
   const { options, scope } = usePackaging();
   const [draftId, setDraftId] = useState(() => crypto.randomUUID());
@@ -157,7 +155,14 @@ function Counter({
 
   const [historyQuery, setHistoryQuery] = useState('');
   const historyRequest = useRef(0);
-  const [historyBills, setHistoryBills] = useState<SalesBillView[]>(initialData.bills);
+  const [historyBills, setHistoryBills] = useState<SalesBillView[]>(initialHistoryBills ?? initialData.bills);
+
+  useEffect(() => {
+    if (!sample && activeTab === 'orders' && !initialHistoryBills && !historyQuery.trim()) {
+      void searchHistory('');
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeTab, sample]);
 
   const [receiptBill, setReceiptBill] = useState<SalesBillView | null>(null);
   const receiptDialogRef = useRef<HTMLDialogElement | null>(null);
@@ -1268,26 +1273,6 @@ function Counter({
               Orders ({data.heldOrders.length} active)
             </button>
           </div>
-          <button
-            type="button"
-            className="link-btn"
-            disabled={busy}
-            onClick={() => {
-              if (!cart.length) {
-                switchMode();
-                return;
-              }
-              setConfirmPrompt({
-                title: 'Switch counter mode?',
-                message: 'Switching between live and sample counter will clear your unsaved cart.',
-                confirmLabel: 'Switch Counter',
-                danger: true,
-                onConfirm: () => switchMode(),
-              });
-            }}
-          >
-            {sample ? 'Use live counter' : 'Try sample counter'}
-          </button>
           <div className="control-group">
             <label htmlFor="sales-date">Date</label>
             <input
@@ -2302,7 +2287,7 @@ function Counter({
             <div>
               <h2 className="panel-title">Previous orders</h2>
               <p className="panel-sub">
-                Latest 50 closed orders across dates. Search by bill, order ID, customer or phone.
+                Showing up to 500 closed orders across all dates. Search by bill, order ID, customer or phone.
               </p>
             </div>
             <div className="control-group">
@@ -2318,6 +2303,37 @@ function Counter({
               />
             </div>
           </div>
+
+          {historyBills.length > 0 && (() => {
+            const paid = historyBills.filter((b) => b.status === 'paid');
+            const totalPaise = paid.reduce((s, b) => s + b.totalPaise, 0);
+            const cashPaise = paid.filter((b) => b.paymentTender === 'cash').reduce((s, b) => s + b.totalPaise, 0);
+            const upiPaise = paid.filter((b) => b.paymentTender === 'upi').reduce((s, b) => s + b.totalPaise, 0);
+            return (
+              <section className="kpi-grid" style={{ marginBottom: 14 }}>
+                <div className="kpi-card">
+                  <div className="kpi-label"><span>Listed Paid Bills</span></div>
+                  <div className="kpi-value">{paid.length}</div>
+                  <div className="kpi-sub">{historyBills.length} total rows shown</div>
+                </div>
+                <div className="kpi-card">
+                  <div className="kpi-label"><span>Cash Sales</span></div>
+                  <div className="kpi-value">{formatInr(cashPaise)}</div>
+                  <div className="kpi-sub">{paid.filter((b) => b.paymentTender === 'cash').length} cash bills</div>
+                </div>
+                <div className="kpi-card">
+                  <div className="kpi-label"><span>UPI Sales</span></div>
+                  <div className="kpi-value">{formatInr(upiPaise)}</div>
+                  <div className="kpi-sub">{paid.filter((b) => b.paymentTender === 'upi').length} UPI bills</div>
+                </div>
+                <div className="kpi-card hero-amber">
+                  <div className="kpi-label"><span>Total Shown Sales</span></div>
+                  <div className="kpi-value">{formatInr(totalPaise)}</div>
+                  <div className="kpi-sub">Walk-in Cash + UPI</div>
+                </div>
+              </section>
+            );
+          })()}
 
           {historyBills.length === 0 ? (
             <div className="empty-box">No matching bills found.</div>
