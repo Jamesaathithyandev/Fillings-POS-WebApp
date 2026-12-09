@@ -17,6 +17,9 @@ interface Props {
   canonicalPath?: string;
   noindex?: boolean;
   ogImage?: string;
+  preloadImage?: string;
+  preloadImageSrcset?: string;
+  preloadImageSizes?: string;
   schemas?: Record<string, unknown>[];
   categories?: PublicMenuCategory[];
 }
@@ -26,7 +29,10 @@ const {
   description,
   canonicalPath = Astro.url.pathname,
   noindex = false,
-  ogImage = '/design/coffee-sandwich-combo.png',
+  ogImage = '/design/coffee-sandwich-combo.webp',
+  preloadImage,
+  preloadImageSrcset,
+  preloadImageSizes,
   schemas = [],
   categories = [],
 } = Astro.props;
@@ -70,6 +76,18 @@ const onMenuSection = currentPath === '/menu' || currentPath.startsWith('/menu/'
     />
     <meta name="theme-color" content="#6b1222" />
     <link rel="icon" type="image/svg+xml" href="/design/mascot-hero.svg" />
+    {
+      preloadImage && (
+        <link
+          rel="preload"
+          as="image"
+          href={preloadImage}
+          imagesrcset={preloadImageSrcset}
+          imagesizes={preloadImageSizes}
+          fetchpriority="high"
+        />
+      )
+    }
 
     <!-- Open Graph & WhatsApp / Instagram Previews -->
     <meta property="og:type" content="website" />
@@ -98,12 +116,12 @@ const onMenuSection = currentPath === '/menu' || currentPath.startsWith('/menu/'
     <div class="promo-ticker" aria-label="Cafe highlights">
       <div class="container promo-ticker-inner">
         <span>Open 9 AM – 11 PM Daily</span>
+        <span class="ticker-extra">·</span>
+        <span class="ticker-extra">Veg &amp; Non-Veg Kitchen</span>
+        <span class="ticker-extra">·</span>
+        <span class="ticker-extra">Cheran Ma Nagar · Near SITRA, Nehru Nagar &amp; Airport</span>
         <span>·</span>
-        <span>Veg &amp; Non-Veg Kitchen</span>
-        <span>·</span>
-        <span>Cheran Ma Nagar · Near SITRA, Nehru Nagar &amp; Airport</span>
-        <span>·</span>
-        <span>3 km WhatsApp Delivery: {CAFE.phoneRaw}</span>
+        <span>3 km WhatsApp: {CAFE.phoneRaw}</span>
       </div>
     </div>
 
@@ -306,9 +324,36 @@ const onMenuSection = currentPath === '/menu' || currentPath.startsWith('/menu/'
           width="580"
           height="304"
           loading="lazy"
+          decoding="async"
         />
       </div>
     </footer>
+
+    <nav class="mobile-action-bar" aria-label="Quick mobile actions">
+      <a
+        class="mobile-bar-btn"
+        href="/menu"
+        aria-current={onMenuSection ? 'page' : undefined}
+      >
+        <span>Menu</span>
+      </a>
+      <a
+        class="mobile-bar-btn mobile-bar-whatsapp"
+        href={CAFE.whatsappHref}
+        target="_blank"
+        rel="noopener noreferrer"
+      >
+        <span>WhatsApp 3 km</span>
+      </a>
+      <a
+        class="mobile-bar-btn"
+        href={CAFE.links.googleMaps}
+        target="_blank"
+        rel="noopener noreferrer"
+      >
+        <span>Directions</span>
+      </a>
+    </nav>
 
     <script is:inline>
       (() => {
@@ -459,6 +504,68 @@ const onMenuSection = currentPath === '/menu' || currentPath.startsWith('/menu/'
         }
 
         updateNavLayout();
+
+        // Scroll-driven card & section appearance (progressive, zero-lag IntersectionObserver)
+        if (
+          typeof IntersectionObserver !== 'undefined' &&
+          matchMedia('(prefers-reduced-motion: no-preference)').matches
+        ) {
+          const revealTargets = [];
+          const assign = (selector, effect, staggerMs) => {
+            document.querySelectorAll(selector).forEach((el, idx) => {
+              if (el.closest('.hero-splash') || el.closest('.page-banner')) return;
+              el.setAttribute('data-reveal', effect);
+              if (staggerMs > 0) {
+                const parent = el.parentElement;
+                const pos = parent ? Array.from(parent.children).indexOf(el) : idx;
+                el.style.setProperty('--reveal-delay', `${Math.min(pos, 6) * staggerMs}ms`);
+              }
+              revealTargets.push(el);
+            });
+          };
+
+          assign(
+            '.section > .container > div:first-child:not(.mascot-split):not(.ledger-panel):not(.grid-2):not(.grid-3):not(.grid-4), .section-inline-mascot',
+            'up-soft',
+            40,
+          );
+          assign('.stat-cell', 'pop', 75);
+          assign('.category-tile', 'up', 65);
+          assign('.mascot-panel-red', 'left', 0);
+          assign('.mascot-panel-cream', 'right', 80);
+          assign('.ledger-panel', 'up-soft', 0);
+          assign('.ledger-grid > *', 'up', 55);
+          assign('.step-card', 'up', 95);
+          assign('.menu-grid > .card, .grid-2 > .card, .grid-3 > .card', 'up', 60);
+          assign('.faq-list details', 'up-soft', 45);
+          assign('.notice-banner, .mascot-tilted-headline, .footer-mega-wordmark-img', 'pop', 0);
+
+          if (revealTargets.length > 0) {
+            const viewH = window.innerHeight || 800;
+            revealTargets.forEach((el) => {
+              if (el.getBoundingClientRect().top < viewH * 0.94) {
+                el.classList.add('is-inview');
+              }
+            });
+            document.documentElement.setAttribute('data-anim-ready', 'true');
+
+            const observer = new IntersectionObserver(
+              (entries) => {
+                for (const entry of entries) {
+                  if (entry.isIntersecting) {
+                    entry.target.classList.add('is-inview');
+                    observer.unobserve(entry.target);
+                  }
+                }
+              },
+              { threshold: 0.08, rootMargin: '0px 0px -36px 0px' },
+            );
+
+            revealTargets.forEach((el) => {
+              if (!el.classList.contains('is-inview')) observer.observe(el);
+            });
+          }
+        }
       })();
     </script>
   </body>

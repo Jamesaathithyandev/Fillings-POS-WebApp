@@ -42,7 +42,10 @@ const homeFaqs = CAFE_FAQS.slice(0, 5);
   title="Fillings Cafe · Cheran Ma Nagar, Coimbatore | BBQ, Burgers, Pasta & Shakes"
   description="Fillings Cafe in Cheran Ma Nagar, Coimbatore near SITRA, Nehru Nagar & Coimbatore International Airport. Open 9 AM–11 PM daily for Veg & Non-Veg BBQ grills, burgers, wraps, pasta, shakes & fresh juices."
   canonicalPath="/"
-  ogImage="/design/coffee-sandwich-combo.png"
+  ogImage="/design/coffee-sandwich-combo.webp"
+  preloadImage="/design/coffee-sandwich-combo.webp"
+  preloadImageSrcset="/design/coffee-sandwich-combo-520.webp 520w, /design/coffee-sandwich-combo.webp 800w"
+  preloadImageSizes="(max-width: 920px) 92vw, 460px"
   categories={catalog.categories}
   schemas={[buildFaqSchema(homeFaqs)]}
 >
@@ -84,12 +87,15 @@ const homeFaqs = CAFE_FAQS.slice(0, 5);
         <div class="hero-dish-card">
           <img
             class="hero-photo"
-            src="/design/coffee-sandwich-combo.png"
+            src="/design/coffee-sandwich-combo.webp"
+            srcset="/design/coffee-sandwich-combo-520.webp 520w, /design/coffee-sandwich-combo.webp 800w"
+            sizes="(max-width: 920px) 92vw, 460px"
             alt="Fillings Cafe signature sandwiches, burger vibe, and chilled coffee in Cheran Ma Nagar, Coimbatore"
             width="800"
-            height="600"
+            height="410"
             fetchpriority="high"
             loading="eager"
+            decoding="async"
           />
           <img
             class="hero-mascot-companion"
@@ -97,6 +103,7 @@ const homeFaqs = CAFE_FAQS.slice(0, 5);
             alt="Fillings Cafe friendly coffee-cat mascot holding a burger"
             width="180"
             height="200"
+            decoding="async"
           />
         </div>
       </div>

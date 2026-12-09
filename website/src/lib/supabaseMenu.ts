@@ -70,6 +70,7 @@ async function querySupabaseTable<T>(
   try {
     const res = await fetch(`${cfg.url}/rest/v1/${pathAndQuery}`, {
       headers: supabaseHeaders(cfg.key),
+      signal: AbortSignal.timeout(3500),
     });
     if (!res.ok) {
       return { ok: false, status: res.status };
@@ -260,9 +261,52 @@ interface RawRuntimeFlagRow {
   value_json: { active?: boolean } | null;
 }
 
+interface CatalogCacheEntry {
+  key: string;
+  fetchedAtMs: number;
+  data: StorefrontCatalog;
+}
+
+const CATALOG_FRESH_MS = 60_000;
+const CATALOG_STALE_MS = 300_000;
+let isolateCatalogCache: CatalogCacheEntry | null = null;
+let inFlightCatalogPromise: Promise<StorefrontCatalog> | null = null;
+
 export async function loadStorefrontCatalog(): Promise<StorefrontCatalog> {
-  const now = new Date();
   const cfg = getSupabaseConfig();
+  const cacheKey = cfg ? `${cfg.url}::${cfg.excludeDemo ?? 'auto'}` : 'unconfigured';
+  const nowMs = Date.now();
+
+  if (isolateCatalogCache && isolateCatalogCache.key === cacheKey) {
+    const age = nowMs - isolateCatalogCache.fetchedAtMs;
+    if (age < CATALOG_FRESH_MS) {
+      return isolateCatalogCache.data;
+    }
+    if (age < CATALOG_STALE_MS) {
+      if (!inFlightCatalogPromise) {
+        inFlightCatalogPromise = fetchFreshStorefrontCatalog(cfg, cacheKey).finally(() => {
+          inFlightCatalogPromise = null;
+        });
+      }
+      return isolateCatalogCache.data;
+    }
+  }
+
+  if (inFlightCatalogPromise) {
+    return inFlightCatalogPromise;
+  }
+
+  inFlightCatalogPromise = fetchFreshStorefrontCatalog(cfg, cacheKey).finally(() => {
+    inFlightCatalogPromise = null;
+  });
+  return inFlightCatalogPromise;
+}
+
+async function fetchFreshStorefrontCatalog(
+  cfg: RuntimeSupabaseConfig | null,
+  cacheKey: string,
+): Promise<StorefrontCatalog> {
+  const now = new Date();
 
   if (!cfg) {
     return {
@@ -581,7 +625,7 @@ export async function loadStorefrontCatalog(): Promise<StorefrontCatalog> {
     (a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name),
   );
 
-  return {
+  const catalog: StorefrontCatalog = {
     status: 'live',
     notice:
       demoFlagActive && !hasRealItems
@@ -595,6 +639,14 @@ export async function loadStorefrontCatalog(): Promise<StorefrontCatalog> {
     festival,
     dailyPicks,
   };
+
+  isolateCatalogCache = {
+    key: cacheKey,
+    fetchedAtMs: Date.now(),
+    data: catalog,
+  };
+
+  return catalog;
 }
 
 export async function fetchStoragePhotoFromSupabase(
